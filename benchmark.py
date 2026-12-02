@@ -1,12 +1,17 @@
 """
+Plan A:
 Create a single layer transformer model with mHC, and benchmark the speed of:
 - triton
 - tilelang
 - provided pytorch
 - naive pytorch implementation that you write
 
-Then, make a detailed report as to which kernel is the most important
+Then, make a detailed report as to which kernel is the fastest.
+
 """
+
+# Task 12/02/2026: Stephen finish the naive pytorch implementation
+# Yuliang understand/test tilelang and triton speed
 
 import torch
 import torch.nn as nn
