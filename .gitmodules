@@ -1,0 +1,6 @@
+[submodule "TransformerEngine"]
+	path = TransformerEngine
+	url = git@github.com:NVIDIA/TransformerEngine.git
+[submodule "TileKernels"]
+	path = TileKernels
+	url = git@github.com:deepseek-ai/TileKernels.git
