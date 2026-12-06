@@ -19,7 +19,9 @@ All runs: one H100 80GB, bf16, torch 2.14.1 + CUDA 13.0, triton 3.8.0, tilelang 
 | combine | 16384 × 4096 | 398.9 | 404.9 | 6928.1 |
 
 
-## some idea found 
+## Hugging Face
+
+https://huggingface.co/spaces/Ypeng12/mhc-kernel-fusion
 
 
 
