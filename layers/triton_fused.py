@@ -8,13 +8,13 @@ forward, per mHC block (TE: 4 Triton kernels + 1 RMSNorm + 1 expand_combine, 6 a
   _PreFn   1 kernel: mix scaling + sigmoid + Sinkhorn + aggregate + the sublayer's pre-RMSNorm.
            The projection H = x phi^T was already computed by the previous block's _PostFn.
   sublayer (shared attention / MLP modules, unchanged)
-  _PostFn  1 kernel: x' = post * f + R^T x, plus the next block's projection on x' (also across
-           decoder layers inside a stack).
+  _PostFn  x' = post * f + R^T x, then the next block's projection on x' (also across decoder
+           layers inside a stack), so the next _PreFn starts from a finished H.
 
 backward, per mHC block
   _PostFn  nothing (g_f was produced by the next block's backward) or 1 small kernel (last block)
-  _PreFn   2 kernels: all per-token reductions + per-token mix / Sinkhorn backward, then one pass
-           writing grad_x once and producing d phi, d norm-weight and the previous block's g_f.
+  _PreFn   2 kernels + 1 cuBLAS GEMM: all per-token reductions + per-token mix / Sinkhorn backward,
+           then one pass writing grad_x once, d norm-weight and the previous block's g_f; d phi.
 
 Blocks hand intermediate results to each other through a `_Link` (one per mHC block). The hand-off
 is checked by tensor pointer: if the tensor that arrives is not the one the producing kernel wrote

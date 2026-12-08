@@ -3,24 +3,27 @@ Fused Triton kernels for an mHC decoder layer (TransformerEngine's mHC conventio
 power of two up to 8). Residual stream x: (M, n, C) bf16, M = B*T tokens, K = n*C, N = 2n + n*n mixes.
 
 Per mHC block   x -> u = RMSNorm(sum_i pre_i x_i) -> f = sublayer(u) -> x' = post*f + R^T x
-the forward needs 2 kernels instead of TE's 6 (projection, scale, sinkhorn, aggregate, RMSNorm,
+the forward needs 3 kernels instead of TE's 6 (projection, scale, sinkhorn, aggregate, RMSNorm,
 expand_combine):
 
+  _proj      H = x phi^T and sum(x^2), bf16 MMAs on a hi/lo split of phi (more precise than tf32).
   _pre_fwd   mix scaling + sigmoid + Sinkhorn + aggregate + the sublayer's RMSNorm, per token block.
-  _post_fwd  expand/combine, and *also* the next block's projection H' = x' phi'^T and sum(x'^2) as
-             an epilogue on the freshly computed x' (saves re-reading x' from memory).
-  _proj      only for the first block of a stack (nothing upstream computed its projection).
+  _post_fwd  expand/combine x' = post * f + R^T x. It can also compute the next block's projection
+             as an epilogue (FUSE_PROJ=True), which saves re-reading x', but the projection forces
+             small tiles on the combine: at M=8192, n=4, C=1024 that is 150 us against
+             55 us combine + 45 us separate _proj, so the default keeps them apart.
 
-and the backward needs 2 kernels instead of ~10 kernels plus autograd adds:
+and the backward needs 2 kernels + 1 cuBLAS GEMM instead of ~10 kernels plus autograd adds:
 
   _pre_bwd_reduce  one pass over (x, g_out, f, g_u) per token computing every reduction over C the
                    backward needs (<x_i, w g_u>, Gram <x_i, x_k>, <x_i, g_out_j>, <f, g_out_j>), then,
-                   per token in registers: RMSNorm bwd, sigmoid bwd, Sinkhorn bwd, scale bwd
+                   per token in registers: RMSNorm bwd, sigmoid bwd, Sinkhorn bwd (O(T) memory: the
+                   iterates are rebuilt from stored row / column sums), scale bwd
                    -> g_H, g_sumsq; alpha / beta partial sums.
   _pre_bwd_dx      one pass writing grad_x once:  R g_out + pre * g_agg + phi^T g_H + 2 x g_sumsq,
-                   d norm-weight as deterministic split-M partials (and optionally d phi = g_H^T x),
-                   and the *previous* block's g_f = sum_j post_j g_x_j, which removes that block's
-                   combine-backward kernel.
+                   d norm-weight as deterministic per-token-block partials, and the *previous*
+                   block's g_f = sum_j post_j g_x_j, which removes that block's combine backward.
+  d phi = g_H^T x  cuBLAS (bf16 in, fp32 out); faster than accumulating it inside _pre_bwd_dx.
   _post_bwd_gf     g_f = sum_j post_j g_out_j, only for the last block (no next block to fuse into).
 """
 import torch
