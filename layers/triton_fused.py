@@ -86,7 +86,9 @@ class _PostFn(torch.autograd.Function):
         out, H, sq = K.mhc_post_fwd(f.reshape(M, C), x.view(M, n, C), link.post, link.R, phi_next)
         if next_link is not None:
             next_link.H, next_link.sq, next_link.H_src = H, sq, out.data_ptr()
-        link.f = f
+        # values only: f's graph runs back through _PreFn, whose ctx holds this link, so keeping the
+        # graph here would form a reference cycle that frees a forward-only graph only at the next gc
+        link.f = f.detach()
         ctx.link = link
         ctx.f_shape = f.shape
         return out.view(B, T, n, C)
