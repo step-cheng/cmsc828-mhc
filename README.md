@@ -29,6 +29,17 @@ We wrote 2 kernels that do the same math (`fused_mhc.py`). We also moved one sma
 layer's matrix multiply into them (`gemm_mhc.py`). The outputs are the same, checked by 39 tests;
 only the speed changes.
 
+**In short: how much faster**
+
+| What is timed | Ours vs TE | Ours vs DeepSeek (TileLang) |
+|---|---|---|
+| The mHC kernels alone, large input (16384 tokens) | **1.25–1.36×** | **1.17–1.27×** |
+| A whole decoder layer, generating text (1–32 sequences) | **1.39–1.82×** | not measured |
+| A whole decoder layer, long prompt (4 × 1024 tokens) | ≈ 1.0× (no gain) | not measured |
+
+When generating text, TE's mHC makes a layer 41–102% slower than the same layer without mHC.
+With ours it is −1% to +11% slower, so mHC costs almost nothing extra.
+
 **Why it is faster**
 
 - **Fewer kernels.** When generating one token, each kernel has little to compute. Most of its
@@ -36,6 +47,22 @@ only the speed changes.
 - **Less data movement.** TE writes the 4-stream residual to memory and reads it back between its
   kernels. Ours does more work per read: about 14 instead of 20 elements moved per token per
   hidden channel.
+
+**The mHC kernels alone** (µs, same timing method as the table above). Each row times one full mHC
+step between two sub-layers. TE runs its 6 kernels for it, DeepSeek its 4, and we run K1 + K2:
+
+| M × C | Triton (TE) | TileLang (TileKernels) | Ours (K1 + K2) |
+|---|---|---|---|
+| 16384 × 1024 | 290.6 | 272.8 | **214.1** |
+| 16384 × 4096 | 1006.9 | 947.0 | **805.7** |
+
+Our K1 and K2 run at 2150–2310 GB/s, close to the H100's usable memory bandwidth. Their outputs
+match TE's to 1–2 bf16 ulps. DeepSeek's projection GEMM (DeepGEMM) is not installed, so our K1 in
+projection-only mode stands in for it.
+
+The smaller 1024-token inputs are left out. With this timing method they mostly measure the CPU
+cost of launching kernels, which inflates our advantage over TE to 3–8×. The layer tables below
+use CUDA graphs, which remove that cost.
 
 **Time for one decoder layer to generate 1 token** (µs, lower is faster; one H100, CUDA graph):
 
@@ -62,14 +89,16 @@ Processing a prompt of 4 sequences × 128 tokens:
 | 2048 | 282.8 µs | 186.9 µs | 1.51× |
 | 4096 | 660.4 µs | 485.4 µs | 1.36× |
 
-**What we changed**
+**What we changed** (most useful first)
 
-1. TE's ~6 mHC kernels become 2:
+1. **Biggest gain.** TE's ~6 mHC kernels become 2:
    - **K1**: mixes the 4 streams and computes the next projection.
    - **K2**: Sinkhorn + aggregate + RMSNorm.
-2. When generating, K1 splits its work over more GPU programs instead of looping.
-3. The projection uses two bf16 halves of the weights: same speed, more accurate than tf32.
-4. cuBLAS ends the o_proj / down matrix multiplies with a separate kernel that adds up partial
+2. **Large gain when generating.** K1 splits its work over more GPU programs instead of looping.
+   At C = 1024, this cut mHC's extra cost from +37% to +15%.
+3. **Accuracy, not speed.** The projection uses two bf16 halves of the weights: same speed, about
+   100× more accurate than tf32.
+4. **Small gain.** cuBLAS ends the o_proj / down matrix multiplies with a separate kernel that adds up partial
    results. K1 now does that addition while it reads them. This removes one kernel per layer
    (2–4% faster when generating).
 
@@ -85,8 +114,10 @@ These are kept in `gemm_mhc.py`:
 - The 2-kernel design is the same idea used by vLLM and DeepSeek. We implemented it
   independently. Our own additions are change 4 and the measurements of which fusions help.
 - These numbers are from one H100, random weights, and a single layer rather than a whole model.
-- The speedup shrinks as the batch grows (1.39× at B = 32, C = 4096), because attention and the
-  matrix multiplies, which we did not change, take a larger share of the time.
+- The speedup shrinks as more tokens are processed at once: 1.39× at B = 32, C = 4096, and about
+  the same as TE for a 4 × 1024-token prompt. Attention and the matrix multiplies, which we did not
+  change, then take most of the time. Why the 1.25–1.36× kernel gain does not show up in that
+  prompt case is not yet understood.
 - Not yet compared with vLLM's mHC kernels.
 
 **Files**
@@ -98,12 +129,16 @@ These are kept in `gemm_mhc.py`:
 | `layer_gemm_bench.py` | Builds one full decoder layer in each version (no mHC, TE, ours, experiments) and times it. The tables above come from here. |
 | `test_gemm_mhc.py` | Correctness tests. Our outputs are checked against PyTorch and against the unfused path. |
 | `layer_bench.py` | Shared layer-benchmark helpers: TE's mHC ops, parameter packing, CUDA-graph timing. |
+| `bench_fused.py` | Times the mHC kernels alone, ours vs TE, and checks that the outputs match. |
+| `bench_vs_deepseek.py` | Times the mHC kernels alone, ours vs DeepSeek's TileKernels, and checks the outputs. |
 | `postmix.py` | An experimental variant used by `layer_gemm_bench.py` (versions L4 / L4f). |
 
 **Run it**
 
 ```bash
 python -m pytest -q test_gemm_mhc.py      # correctness, 39 tests
+python bench_fused.py --te-root TransformerEngine --tokens 16384 --hidden 1024 4096
+python bench_vs_deepseek.py --tokens 16384 --hidden 1024 4096
 python layer_gemm_bench.py --te-root TransformerEngine --hidden 1024 2048 4096 \
   --decode-batch 1 8 32 --prefill 128 --graph no_mhc te L1 L1sk --skip L1_tri L2 L3 L4 L4f L5
 ```
