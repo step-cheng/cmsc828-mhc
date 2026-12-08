@@ -1,0 +1,25 @@
+srun: job 8811082 queued and waiting for resources
+srun: job 8811082 has been allocated resources
+# projection tf32: rel. error vs fp64 4.22e-04
+# projection bf16x2: rel. error vs fp64 9.72e-06
+# NVIDIA H200  M=8192 n=4 C=1024  x=64 MB  hidden=16 MB
+
+== proj: default 44.7 us (1501 GB/s)
+      44.7 us    1501 GB/s  {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+      52.0 us    1290 GB/s  {'BM': 64, 'BK': 64, 'num_warps': 4, 'BF16X2': True}
+      54.2 us    1239 GB/s  {'BM': 64, 'BK': 256, 'num_warps': 8, 'BF16X2': True}
+
+== post_fwd_nonext: default 72.4 us (2084 GB/s)
+      54.6 us    2768 GB/s  {'BM': 4, 'BC': 256, 'num_warps': 2}
+      59.6 us    2533 GB/s  {'BM': 8, 'BC': 256, 'num_warps': 2}
+      66.7 us    2265 GB/s  {'BM': 16, 'BC': 256, 'num_warps': 4}
+
+== post_fwd: default 114.6 us (1317 GB/s)
+     121.2 us    1246 GB/s  {'BM': 16, 'BC': 64, 'num_warps': 4}
+     122.8 us    1229 GB/s  {'BM': 16, 'BC': 64, 'num_warps': 8}
+     126.4 us    1194 GB/s  {'BM': 32, 'BC': 64, 'num_warps': 8}
+
+== post_fwd_fused_proj: default 114.6 us (1318 GB/s)
+     149.1 us    1013 GB/s  {'BM': 32, 'BC': 16, 'num_warps': 4, 'FUSE_PROJ': True, 'BF16X2': False}
+     177.2 us     852 GB/s  {'BM': 64, 'BC': 16, 'num_warps': 8, 'FUSE_PROJ': True, 'BF16X2': False}
+     200.9 us     752 GB/s  {'BM': 16, 'BC': 32, 'num_warps': 4, 'FUSE_PROJ': True, 'BF16X2': False}

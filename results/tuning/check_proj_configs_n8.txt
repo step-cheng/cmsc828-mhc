@@ -1,0 +1,12 @@
+n= 8 C=  128  best   31.2us bf16x2 BM=64 BK=64 w4    32.9us tf32 BM=64 BK=128 w4    35.3us tf32 BM=64 BK=64 w4  (538 GB/s)
+      fail: bf16x2 BM=32 BK=256 w4: OutOfResources; bf16x2 BM=32 BK=256 w8: OutOfResources; bf16x2 BM=64 BK=128 w8: OutOfResources; bf16x2 BM=64 BK=256 w4: OutOfResources; bf16x2 BM=64 BK=256 w8: OutOfResources; tf32 BM=32 BK=256 w4: OutOfResources; tf32 BM=32 BK=256 w8: OutOfResources; tf32 BM=64 BK=256 w4: OutOfResources; tf32 BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 8 C=  256  best   56.0us bf16x2 BM=64 BK=64 w4    58.7us tf32 BM=64 BK=128 w4    64.0us tf32 BM=64 BK=64 w4  (600 GB/s)
+      fail: bf16x2 BM=32 BK=256 w4: OutOfResources; bf16x2 BM=32 BK=256 w8: OutOfResources; bf16x2 BM=64 BK=128 w8: OutOfResources; bf16x2 BM=64 BK=256 w4: OutOfResources; bf16x2 BM=64 BK=256 w8: OutOfResources; tf32 BM=32 BK=256 w4: OutOfResources; tf32 BM=32 BK=256 w8: OutOfResources; tf32 BM=64 BK=256 w4: OutOfResources; tf32 BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 8 C= 1024  best  204.2us bf16x2 BM=64 BK=64 w4   215.6us tf32 BM=64 BK=128 w4   236.3us tf32 BM=64 BK=64 w4  (657 GB/s)
+      fail: bf16x2 BM=32 BK=256 w4: OutOfResources; bf16x2 BM=32 BK=256 w8: OutOfResources; bf16x2 BM=64 BK=128 w8: OutOfResources; bf16x2 BM=64 BK=256 w4: OutOfResources; bf16x2 BM=64 BK=256 w8: OutOfResources; tf32 BM=32 BK=256 w4: OutOfResources; tf32 BM=32 BK=256 w8: OutOfResources; tf32 BM=64 BK=256 w4: OutOfResources; tf32 BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 8 C= 4096  best  788.0us bf16x2 BM=64 BK=64 w4   841.5us tf32 BM=64 BK=128 w4   923.9us tf32 BM=64 BK=64 w4  (681 GB/s)
+      fail: bf16x2 BM=32 BK=256 w4: OutOfResources; bf16x2 BM=32 BK=256 w8: OutOfResources; bf16x2 BM=64 BK=128 w8: OutOfResources; bf16x2 BM=64 BK=256 w4: OutOfResources; bf16x2 BM=64 BK=256 w8: OutOfResources; tf32 BM=32 BK=256 w4: OutOfResources; tf32 BM=32 BK=256 w8: OutOfResources; tf32 BM=64 BK=256 w4: OutOfResources; tf32 BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}

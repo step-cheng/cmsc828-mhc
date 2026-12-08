@@ -1,0 +1,26 @@
+# NVIDIA H200 M=8192 n=4 C=1024
+post_fwd v2 check: out 1.2e-05  H 1.2e-05  sq 5.6e-07
+  post_fwd current          154.3 us    979 GB/s  {'BM': 32, 'BC': 16, 'num_warps': 4}
+  post_fwd current          176.3 us    856 GB/s  {'BM': 64, 'BC': 16, 'num_warps': 8}
+  post_fwd current          198.3 us    762 GB/s  {'BM': 16, 'BC': 16, 'num_warps': 4}
+  post_fwd v2 {'BM': 16, 'BC': 256, 'num_warps': 4}: OutOfResources: out of resource: shared memory, Required: 412160, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 16, 'BC': 256, 'num_warps': 8}: OutOfResources: out of resource: shared memory, Required: 412160, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 32, 'BC': 128, 'num_warps': 4}: OutOfResources: out of resource: shared memory, Required: 250880, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 32, 'BC': 128, 'num_warps': 8}: OutOfResources: out of resource: shared memory, Required: 250880, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 32, 'BC': 256, 'num_warps': 4}: OutOfResources: out of resource: shared memory, Required: 562176, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 32, 'BC': 256, 'num_warps': 8}: OutOfResources: out of resource: shared memory, Required: 562176, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 64, 'BC': 128, 'num_warps': 4}: OutOfResources: out of resource: shared memory, Required: 436224, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 64, 'BC': 128, 'num_warps': 8}: OutOfResources: out of resource: shared memory, Required: 436224, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 64, 'BC': 256, 'num_warps': 4}: OutOfResources: out of resource: shared memory, Required: 993280, Hardware limit: 232448. Reducing block s
+  post_fwd v2 {'BM': 64, 'BC': 256, 'num_warps': 8}: OutOfResources: out of resource: shared memory, Required: 993280, Hardware limit: 232448. Reducing block s
+  post_fwd v2               168.0 us    899 GB/s  {'BM': 64, 'BC': 32, 'num_warps': 8}
+  post_fwd v2               175.0 us    863 GB/s  {'BM': 16, 'BC': 16, 'num_warps': 4}
+  post_fwd v2               182.9 us    826 GB/s  {'BM': 16, 'BC': 64, 'num_warps': 4}
+post_fwd v3 check: out 0.0e+00  H 9.1e-06  sq 9.5e-08
+  post_fwd v3               240.3 us    628 GB/s  {'BM': 64, 'BC': 16, 'num_warps': 4}
+  post_fwd v3               246.4 us    613 GB/s  {'BM': 16, 'BC': 32, 'num_warps': 2}
+  post_fwd v3               259.2 us    583 GB/s  {'BM': 32, 'BC': 16, 'num_warps': 2}
+dx v3 check: gx 2.7e-05  gf 3.1e-05  dw 1.8e-07
+  dx v3                     165.0 us   1423 GB/s  {'BM': 32, 'BC': 32, 'num_warps': 4}
+  dx v3                     174.0 us   1350 GB/s  {'BM': 16, 'BC': 64, 'num_warps': 2}
+  dx v3                     176.0 us   1335 GB/s  {'BM': 32, 'BC': 32, 'num_warps': 2}

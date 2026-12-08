@@ -113,11 +113,94 @@ multiple of every kernel's column tile (up to 2048/n). Powers of two always sati
 
 ## 4. Results
 
-RESULTS_PLACEHOLDER
+The full sweep is in `results/h200.jsonl` (rendered as `results/h200.md`, with forward, backward,
+memory and kernel counts for every factor). The sweep varies one factor at a time around the base
+config B=4, T=2048, C=1024, n=4, L=1, with head_dim 128 and SwiGLU 4C. "mHC overhead" means time
+above `no_mhc`, the same layer with a single residual stream. Attention and MLP are identical in all
+layers, so this overhead is exactly the cost of mHC.
+
+**Base config**
+
+| impl | fwd ms | bwd ms | fwd+bwd ms | mHC overhead ms | peak MB | kernels |
+|---|---|---|---|---|---|---|
+| no_mhc | 0.71 | 1.63 | 2.34 | – | 520 | 46 |
+| manual | 4.12 | 7.43 | 11.54 | 9.20 | 1717 | 914 |
+| nvidiaref | 9.52 | 9.63 | 19.15 | 16.81 | 2101 | 1680 |
+| tilelangref | 4.27 | 8.47 | 12.73 | 10.39 | 2280 | 1014 |
+| triton (TE kernels) | 1.51 | 2.59 | 4.10 | 1.76 | 735 | 116 |
+| tilelang (TK kernels) | 1.55 | 2.47 | 4.02 | 1.68 | 734 | 104 |
+| **triton_fused** | **0.89** | **2.12** | **3.01** | **0.67** | **652** | **67** |
+
+**mHC overhead, forward + backward (ms)**: the cost of mHC, so lower is better.
+
+| factor | value | manual | triton (TE) | tilelang (TK) | triton_fused | fused / best kernel baseline |
+|---|---|---|---|---|---|---|
+| B | 1 | 9.94 | 3.27 | 3.20 | 1.24 | 0.39 |
+| | 4 | 9.20 | 1.76 | 1.68 | 0.67 | 0.40 |
+| | 8 | 17.01 | 2.01 | 1.79 | 1.19 | 0.66 |
+| | 16 | 30.94 | 3.93 | 3.47 | 2.47 | 0.71 |
+| T | 512 | 9.82 | 3.27 | 3.20 | 1.24 | 0.39 |
+| | 8192 | 30.68 | 3.82 | 3.34 | 2.66 | 0.80 |
+| C | 512 | 9.84 | 3.11 | 3.02 | 1.10 | 0.36 |
+| | 2048 | 15.40 | 1.90 | 1.65 | 1.19 | 0.72 |
+| | 4096 | 29.74 | 3.57 | 3.16 | 2.43 | 0.77 |
+| n | 2 | 8.38 | n/a | n/a | 0.25 | 0.03 (vs manual) |
+| | 8 | 15.96 | n/a | n/a | 4.02 | 0.25 (vs manual) |
+| L | 5 | 45.96 | 7.80 | 7.58 | 3.34 | 0.44 |
+
+**Total fwd+bwd speed-up of the fused layer over the TE-kernel layer**
+
+| B=1 | B=4 | B=16 | T=512 | T=8192 | C=512 | C=4096 | L=5 |
+|---|---|---|---|---|---|---|---|
+| 1.98× | 1.36× | 1.13× | 1.98× | 1.08× | 1.95× | 1.05× | 1.30× |
+
+**Peak memory (fwd+bwd).** The fused layer uses 0.88–0.93× the TE/TK kernel layers' peak at every
+size. Its saved activations are fewer: one bf16 tensor per stream plus per-token scalars, with no
+fp32 copies and no Sinkhorn iterates. At n=8 the peak is 791 MB, against 3071 MB for `manual` and
+6265 MB for `tilelangref`.
+
+**Forward and backward separately.** Where the GPU, not Python, is the bottleneck (B·T ≥ 16k
+tokens at C=1024), the fused **forward** is only as fast as TE's (B=16: 3.42 vs 3.36 ms). Its three kernels
+per block are still 1.5–2.8× slower than their bandwidth limit at M=8192: projection 45 µs vs
+~16 µs, `_pre_fwd` 36 µs vs ~20 µs, combine 55 µs vs ~36 µs. The projection, slowed by the in-register
+φ split, is the clearest target. The gain at large sizes comes from the **backward** (B=16: 7.99 vs 9.51 ms),
+where fusion removes whole passes over the residual and the autograd glue.
 
 ## 5. Answers to the scaling questions
 
-SCALING_PLACEHOLDER
+**Two regimes.** Below about 8k tokens × C=1024 the kernel layers are launch-bound. TE's mHC
+overhead is *larger* at B=1 (3.27 ms) than at B=4 (1.76 ms), and the PyTorch references cost about
+9–10 ms whatever the size, because Python and kernel launches, not the GPU, set the pace. In this
+regime the fused layer wins mainly by issuing fewer kernels (67 vs 116 per fwd+bwd) and fewer
+autograd nodes, which cuts mHC overhead by 2.5–2.8×. Above that size the kernels are bandwidth-bound,
+and the fused layer's mHC overhead is 0.59–0.70× TE's and 0.66–0.80× TK's. All of that gain is in
+the backward.
+
+**Claim 3: does the fusion speed-up grow with residual-stream width?** It depends on which width.
+* **n (number of streams).** TE and TK kernels run only at n=4, so the comparison at other n is
+  against the PyTorch layers. There the fused layer's advantage grows with n: mHC overhead is
+  34× smaller than `manual` at n=2 and 4× smaller at n=8. The fused overhead itself grows quickly
+  with n (0.25 → 0.67 → 4.02 ms). Residual traffic scales with n, but the projection and Sinkhorn
+  work scale with n² (80 mixes at n=8, padded to 128 MMA rows), and the n=8 projection reaches only
+  ~660 GB/s.
+* **C (hidden size).** The *relative* fwd+bwd speed-up **shrinks** as C grows (1.95× → 1.05× from
+  C=512 to 4096). Attention and MLP costs grow as C², and mHC costs grow as n·C. The fused layer's
+  share of the mHC overhead does not shrink: 0.72–0.77× of TK at C ≥ 2048.
+* **B and T.** The same pattern holds. More tokens move both layers into the bandwidth regime, and
+  the speed-up settles at about 1.1× of the whole layer, or 0.7–0.8× of the mHC overhead.
+
+**Claim 4.**
+* **Attention vs MLP.** Both mHC blocks run the same kernels on tensors of the same shape. The only
+  difference is the sublayer between `_pre_fwd` and `_post_fwd`, so the fusion gain per block is the
+  same for both. The pre-norm folds into the aggregate identically for each.
+* **Norm placement.** Pre-norm (as in the paper and in both libraries) is what lets the sublayer's
+  RMSNorm fold into `_pre_fwd`, and its backward into the dx pass. A post-norm or pre+post-norm
+  layer would need an extra norm on the sublayer output, which could fold into `_post_fwd` the same
+  way. That variant is not implemented here.
+* **Number of layers.** Overhead is linear in L for every implementation: the fused layer is 0.67 ms
+  at L=1 and 3.34 ms at L=5, i.e. 5.0×. The cross-layer hand-off (the next layer's projection and
+  g_f computed by the neighbouring block) therefore gives no extra gain beyond what one layer already
+  shows. The relative speed-up is 1.36× at L=1 and 1.30× at L=5.
 
 ## 6. How to reproduce
 

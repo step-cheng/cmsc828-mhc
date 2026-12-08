@@ -1,0 +1,31 @@
+srun: job 8811032 queued and waiting for resources
+srun: job 8811032 has been allocated resources
+[ok] manual        vs tilelangref(fp32): y 2.84e-03  dx 4.21e-03  worst L0.beta_mlp 9.14e-03
+[ok] nvidiaref     vs nvidiaref(fp32): y 2.84e-03  dx 4.20e-03  worst L0.beta_mlp 9.60e-03
+[ok] tilelangref   vs tilelangref(fp32): y 2.84e-03  dx 4.20e-03  worst L0.beta_mlp 9.02e-03
+[ok] triton        vs nvidiaref(fp32): y 2.84e-03  dx 4.20e-03  worst L0.alpha_attn 1.98e-02
+[ok] tilelang      vs tilelangref(fp32): y 2.84e-03  dx 4.23e-03  worst L0.beta_mlp 9.18e-03
+[ok] triton_fused  vs nvidiaref(fp32): y 2.90e-03  dx 3.11e-03  worst L0.beta_mlp 9.34e-03
+[ok] manual        vs tilelangref(fp32): y 2.85e-03  dx 4.19e-03  worst L0.alpha_mlp 1.87e-02
+[ok] nvidiaref     vs nvidiaref(fp32): y 2.84e-03  dx 4.19e-03  worst L0.alpha_attn 2.21e-02
+[ok] tilelangref   vs tilelangref(fp32): y 2.85e-03  dx 4.18e-03  worst L0.alpha_attn 2.01e-02
+[ok] triton_fused  vs nvidiaref(fp32): y 2.87e-03  dx 2.99e-03  worst L0.alpha_mlp 1.50e-02
+[ok] manual        vs tilelangref(fp32): y 3.08e-03  dx 4.48e-03  worst L0.beta_attn 7.37e-03
+[ok] nvidiaref     vs nvidiaref(fp32): y 3.07e-03  dx 4.47e-03  worst L0.post_attention_layernorm.weight 7.16e-03
+[ok] tilelangref   vs tilelangref(fp32): y 3.08e-03  dx 4.49e-03  worst L0.beta_attn 7.43e-03
+[ok] triton_fused  vs nvidiaref(fp32): y 3.18e-03  dx 3.57e-03  worst L0.post_attention_layernorm.weight 6.92e-03
+/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/torch/autograd/graph.py:979: UserWarning: Attempting to run cuBLAS, but there was no current CUDA context! Attempting to set the primary context... (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/cuda/CublasHandlePool.cpp:408.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+[ok] triton        vs nvidiaref(fp32): y 3.89e-03  dx 5.86e-03  worst L0.beta_attn 2.31e-02
+[ok] tilelang      vs tilelangref(fp32): y 3.91e-03  dx 5.88e-03  worst L0.beta_attn 2.64e-02
+[ok] triton_fused  vs nvidiaref(fp32): y 4.04e-03  dx 4.57e-03  worst L1.beta_mlp 1.71e-02
+/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/torch/autograd/graph.py:979: UserWarning: Attempting to run cuBLAS, but there was no current CUDA context! Attempting to set the primary context... (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/cuda/CublasHandlePool.cpp:408.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+[ok] triton        vs nvidiaref(fp32): y 2.89e-03  dx 4.33e-03  worst L0.mlp.down.weight 6.40e-03
+[ok] tilelang      vs tilelangref(fp32): y 2.91e-03  dx 4.39e-03  worst L0.beta_attn 7.15e-03
+[ok] triton_fused  vs nvidiaref(fp32): y 2.93e-03  dx 3.20e-03  worst L0.mlp.down.weight 6.86e-03
+/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/torch/autograd/graph.py:979: UserWarning: Attempting to run cuBLAS, but there was no current CUDA context! Attempting to set the primary context... (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/cuda/CublasHandlePool.cpp:408.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+[ok] nvidiaref     vs nvidiaref(fp32): y 3.64e-03  dx 5.28e-03  worst L1.alpha_mlp 3.02e-02
+[ok] triton_fused  vs nvidiaref(fp32): y 3.88e-03  dx 4.43e-03  worst L1.alpha_mlp 1.79e-02
+ALL TESTS PASSED

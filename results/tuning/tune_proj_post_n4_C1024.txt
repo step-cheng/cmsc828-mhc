@@ -1,0 +1,30 @@
+# projection tf32: rel. error vs fp64 4.22e-04
+# projection bf16x2: rel. error vs fp64 9.61e-06
+# NVIDIA H200  M=8192 n=4 C=1024  x=64 MB  hidden=16 MB
+
+== proj: default 105.2 us (638 GB/s)
+      68.4 us     982 GB/s  {'BM': 32, 'BK': 64, 'num_warps': 4}
+      68.7 us     976 GB/s  {'BM': 32, 'BK': 128, 'num_warps': 4}
+      72.4 us     927 GB/s  {'BM': 64, 'BK': 128, 'num_warps': 4}
+
+== proj_bf16x2: default 50.6 us (1326 GB/s)
+      32.2 us    2085 GB/s  {'BM': 64, 'BK': 256, 'num_warps': 4}
+      35.0 us    1917 GB/s  {'BM': 64, 'BK': 128, 'num_warps': 4}
+      45.1 us    1487 GB/s  {'BM': 128, 'BK': 128, 'num_warps': 8}
+
+== post_fwd_nonext: default 139.0 us (1086 GB/s)
+      72.3 us    2088 GB/s  {'BM': 8, 'BC': 128, 'num_warps': 4}
+      73.5 us    2056 GB/s  {'BM': 8, 'BC': 16, 'num_warps': 8}
+      73.7 us    2049 GB/s  {'BM': 32, 'BC': 128, 'num_warps': 4}
+  post_fwd {'BM': 128, 'BC': 64, 'num_warps': 4}: OutOfResources: out of resource: shared memory, Required: 264192, Hardware limit: 232448. Reducing block sizes or `n
+  post_fwd {'BM': 128, 'BC': 64, 'num_warps': 8}: OutOfResources: out of resource: shared memory, Required: 266240, Hardware limit: 232448. Reducing block sizes or `n
+
+== post_fwd: default 271.9 us (555 GB/s)
+     150.3 us    1005 GB/s  {'BM': 32, 'BC': 16, 'num_warps': 4}
+     177.2 us     852 GB/s  {'BM': 64, 'BC': 16, 'num_warps': 8}
+     202.8 us     745 GB/s  {'BM': 16, 'BC': 32, 'num_warps': 4}
+
+== post_fwd_bf16x2: default 244.1 us (619 GB/s)
+     165.7 us     911 GB/s  {'BM': 32, 'BC': 16, 'num_warps': 4}
+     178.6 us     845 GB/s  {'BM': 16, 'BC': 32, 'num_warps': 2}
+     201.0 us     751 GB/s  {'BM': 64, 'BC': 16, 'num_warps': 8}

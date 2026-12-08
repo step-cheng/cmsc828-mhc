@@ -1,0 +1,16 @@
+/nfshomes/scheng03/.claude/jobs/0f4a8af6/tmp/cycle_check.sh: line 3: cd: /nfshomes/scheng03/.claude/jobs/0f4a8af6/tmp/head: No such file or directory
+== working tree (fix)
+[ok] manual        memory held after 5 dropped forwards: 0.0 MB
+[ok] nvidiaref     memory held after 5 dropped forwards: 0.0 MB
+[ok] tilelangref   memory held after 5 dropped forwards: 0.0 MB
+[ok] triton        memory held after 5 dropped forwards: 0.0 MB
+[ok] tilelang      memory held after 5 dropped forwards: 0.0 MB
+[ok] triton_fused  memory held after 5 dropped forwards: 0.0 MB
+NO CYCLES
+{"B": 4, "T": 2048, "C": 1024, "n": 4, "L": 1, "impl": "no_mhc", "fwd_ms": 0.7133439779281616, "fwdbwd_ms": 2.3327040672302246, "bwd_ms": 1.619360089302063, "act_mb": 368.3134765625, "peak_mb": 520.3134765625, "kernels": 46, "wall_s": 1.8}
+{"B": 4, "T": 2048, "C": 1024, "n": 4, "L": 1, "impl": "manual", "fwd_ms": 4.1190879344940186, "fwdbwd_ms": 11.563104152679443, "bwd_ms": 7.444016218185425, "act_mb": 1301.3759765625, "peak_mb": 1717.3759765625, "kernels": 914, "wall_s": 0.9}
+{"B": 4, "T": 2048, "C": 1024, "n": 4, "L": 1, "impl": "nvidiaref", "fwd_ms": 9.518704414367676, "fwdbwd_ms": 19.065007209777832, "bwd_ms": 9.546302795410156, "act_mb": 1528.6259765625, "peak_mb": 2100.81640625, "kernels": 1680, "wall_s": 1.5}
+{"B": 4, "T": 2048, "C": 1024, "n": 4, "L": 1, "impl": "tilelangref", "fwd_ms": 4.265616178512573, "fwdbwd_ms": 12.762847900390625, "bwd_ms": 8.497231721878052, "act_mb": 1079.126953125, "peak_mb": 2279.626953125, "kernels": 1014, "wall_s": 4.9}
+{"B": 4, "T": 2048, "C": 1024, "n": 4, "L": 1, "impl": "triton", "fwd_ms": 1.4979519844055176, "fwdbwd_ms": 4.0643839836120605, "bwd_ms": 2.566431999206543, "act_mb": 486.8759765625, "peak_mb": 735.3759765625, "kernels": 116, "wall_s": 17.7}
+{"B": 4, "T": 2048, "C": 1024, "n": 4, "L": 1, "impl": "tilelang", "fwd_ms": 1.5524159669876099, "fwdbwd_ms": 4.052880048751831, "bwd_ms": 2.500464081764221, "act_mb": 485.8759765625, "peak_mb": 734.0009765625, "kernels": 104, "wall_s": 0.9}
+{"B": 4, "T": 2048, "C": 1024, "n": 4, "L": 1, "impl": "triton_fused", "fwd_ms": 0.8906559944152832, "fwdbwd_ms": 3.021679997444153, "bwd_ms": 2.1310240030288696, "act_mb": 451.8759765625, "peak_mb": 651.8759765625, "kernels": 67, "wall_s": 0.7}

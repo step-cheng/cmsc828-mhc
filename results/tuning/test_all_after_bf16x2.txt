@@ -1,0 +1,59 @@
+[ok] manual        vs tilelangref(fp32): y 2.84e-03  dx 4.21e-03  worst L0.beta_mlp 9.14e-03
+[ok] nvidiaref     vs nvidiaref(fp32): y 2.84e-03  dx 4.20e-03  worst L0.beta_mlp 9.60e-03
+[ok] tilelangref   vs tilelangref(fp32): y 2.84e-03  dx 4.20e-03  worst L0.beta_mlp 9.02e-03
+[ok] triton        vs nvidiaref(fp32): y 2.84e-03  dx 4.20e-03  worst L0.alpha_attn 1.98e-02
+[ok] tilelang      vs tilelangref(fp32): y 2.84e-03  dx 4.23e-03  worst L0.beta_mlp 9.18e-03
+[ok] triton_fused  vs nvidiaref(fp32): y 2.89e-03  dx 3.10e-03  worst L0.beta_mlp 8.94e-03
+[ok] manual        vs tilelangref(fp32): y 2.85e-03  dx 4.19e-03  worst L0.alpha_mlp 1.87e-02
+[ok] nvidiaref     vs nvidiaref(fp32): y 2.84e-03  dx 4.19e-03  worst L0.alpha_attn 2.21e-02
+[ok] tilelangref   vs tilelangref(fp32): y 2.85e-03  dx 4.18e-03  worst L0.alpha_attn 2.01e-02
+[ok] triton_fused  vs nvidiaref(fp32): y 2.87e-03  dx 2.97e-03  worst L0.alpha_attn 1.38e-02
+[ok] manual        vs tilelangref(fp32): y 3.08e-03  dx 4.48e-03  worst L0.beta_attn 7.37e-03
+[ok] nvidiaref     vs nvidiaref(fp32): y 3.07e-03  dx 4.47e-03  worst L0.post_attention_layernorm.weight 7.16e-03
+[ok] tilelangref   vs tilelangref(fp32): y 3.08e-03  dx 4.49e-03  worst L0.beta_attn 7.43e-03
+Traceback (most recent call last):
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/tests/test_layers.py", line 113, in <module>
+    main()
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/tests/test_layers.py", line 95, in main
+    got = run(name, cfg, canons, x, gy, torch.bfloat16)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/tests/test_layers.py", line 51, in run
+    y = stack(xin)
+        ^^^^^^^^^^
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/layers/triton_fused.py", line 173, in forward
+    x, link = layer.forward_linked(x, link, nxt)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/layers/triton_fused.py", line 144, in forward_linked
+    u = self._pre(x, "attn", self.input_layernorm, link)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/layers/triton_fused.py", line 138, in _pre
+    return _PreFn.apply(x, getattr(self, f"phi_{tag}"), getattr(self, f"alpha_{tag}"),
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/torch/autograd/function.py", line 625, in apply
+    return super().apply(*args, **kwargs)  # type: ignore[misc]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/layers/triton_fused.py", line 56, in forward
+    H, sq = K.mhc_proj(x3, phi)
+            ^^^^^^^^^^^^^^^^^^^
+  File "/nfshomes/scheng03/cmsc828/.claude/worktrees/mhc-layer-fusion/layers/kernels/mhc_fused_triton.py", line 424, in mhc_proj
+    _proj_kernel[(triton.cdiv(M, c["BM"]),)](x3, phi, H, sq, M, K, N, NP=NP, BM=c["BM"], BK=c["BK"],
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/triton/runtime/jit.py", line 370, in <lambda>
+    return lambda *args, **kwargs: self.run(grid=grid, warmup=False, *args, **kwargs)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/triton/runtime/jit.py", line 760, in run
+    launch_metadata = kernel.launch_metadata(grid, stream, *bound_args.values())
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/triton/compiler/compiler.py", line 485, in launch_metadata
+    self._init_handles()
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/triton/compiler/compiler.py", line 459, in _init_handles
+    raise_(OutOfResources(self.metadata.shared, max_shared, "shared memory"))
+  File "/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/triton/compiler/compiler.py", line 451, in raise_
+    raise err
+triton.runtime.errors.OutOfResources: out of resource: shared memory, Required: 458752, Hardware limit: 232448. Reducing block sizes or `num_stages` may help.
+srun: error: cml35: task 0: Exited with exit code 1

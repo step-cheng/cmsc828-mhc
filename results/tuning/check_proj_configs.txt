@@ -1,0 +1,37 @@
+n= 2 C=  128  best    8.8us BM=64 BK=64 w4     9.2us BM=64 BK=128 w4     9.3us BM=64 BK=256 w4  (476 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 2 C=  256  best   11.3us BM=64 BK=64 w4    11.5us BM=64 BK=256 w4    11.6us BM=64 BK=128 w4  (739 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 2 C= 1024  best   22.7us BM=64 BK=256 w4    25.7us BM=64 BK=128 w4    26.1us BM=64 BK=256 w8  (1479 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 2 C= 4096  best   66.6us BM=64 BK=256 w4    78.7us BM=64 BK=256 w8    80.1us BM=64 BK=128 w4  (2015 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 4 C=  128  best   12.3us BM=64 BK=64 w4    12.7us BM=64 BK=256 w4    13.5us BM=64 BK=128 w8  (682 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 4 C=  256  best   17.2us BM=64 BK=256 w4    17.6us BM=64 BK=64 w4    19.5us BM=64 BK=256 w8  (973 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 4 C= 1024  best   44.9us BM=64 BK=256 w4    52.3us BM=64 BK=64 w4    54.5us BM=64 BK=256 w8  (1496 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 4 C= 4096  best  154.8us BM=64 BK=256 w4   177.4us BM=64 BK=64 w4   191.9us BM=64 BK=256 w8  (1734 GB/s)
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 8 C=  128  best   31.3us BM=64 BK=64 w4    40.5us BM=64 BK=128 w4    40.8us BM=32 BK=64 w4  (535 GB/s)
+      fail: BM=32 BK=256 w4: OutOfResources; BM=32 BK=256 w8: OutOfResources; BM=64 BK=128 w8: OutOfResources; BM=64 BK=256 w4: OutOfResources; BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 8 C=  256  best   56.2us BM=64 BK=64 w4    73.5us BM=32 BK=64 w4    76.0us BM=64 BK=128 w4  (597 GB/s)
+      fail: BM=32 BK=256 w4: OutOfResources; BM=32 BK=256 w8: OutOfResources; BM=64 BK=128 w8: OutOfResources; BM=64 BK=256 w4: OutOfResources; BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 8 C= 1024  best  204.3us BM=64 BK=64 w4   270.3us BM=32 BK=64 w4   273.0us BM=64 BK=128 w4  (657 GB/s)
+      fail: BM=32 BK=256 w4: OutOfResources; BM=32 BK=256 w8: OutOfResources; BM=64 BK=128 w8: OutOfResources; BM=64 BK=256 w4: OutOfResources; BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n= 8 C= 4096  best  791.2us BM=64 BK=64 w4  1054.7us BM=32 BK=64 w4  1061.5us BM=64 BK=128 w4  (679 GB/s)
+      fail: BM=32 BK=256 w4: OutOfResources; BM=32 BK=256 w8: OutOfResources; BM=64 BK=128 w8: OutOfResources; BM=64 BK=256 w4: OutOfResources; BM=64 BK=256 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n=16 C=  128  best   (0 GB/s)
+      fail: BM=32 BK=128 w4: OutOfResources; BM=32 BK=128 w8: OutOfResources; BM=32 BK=256 w4: OutOfResources; BM=32 BK=256 w8: OutOfResources; BM=32 BK=64 w4: OutOfResources; BM=32 BK=64 w8: OutOfResources; BM=64 BK=128 w4: OutOfResources; BM=64 BK=128 w8: OutOfResources; BM=64 BK=256 w4: OutOfResources; BM=64 BK=256 w8: OutOfResources; BM=64 BK=64 w4: OutOfResources; BM=64 BK=64 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n=16 C=  256  best   (0 GB/s)
+      fail: BM=32 BK=128 w4: OutOfResources; BM=32 BK=128 w8: OutOfResources; BM=32 BK=256 w4: OutOfResources; BM=32 BK=256 w8: OutOfResources; BM=32 BK=64 w4: OutOfResources; BM=32 BK=64 w8: OutOfResources; BM=64 BK=128 w4: OutOfResources; BM=64 BK=128 w8: OutOfResources; BM=64 BK=256 w4: OutOfResources; BM=64 BK=256 w8: OutOfResources; BM=64 BK=64 w4: OutOfResources; BM=64 BK=64 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
+n=16 C= 1024  best   (0 GB/s)
+      fail: BM=32 BK=128 w4: OutOfResources; BM=32 BK=128 w8: OutOfResources; BM=32 BK=256 w4: OutOfResources; BM=32 BK=256 w8: OutOfResources; BM=32 BK=64 w4: OutOfResources; BM=32 BK=64 w8: OutOfResources; BM=64 BK=128 w4: OutOfResources; BM=64 BK=128 w8: OutOfResources; BM=64 BK=256 w4: OutOfResources; BM=64 BK=256 w8: OutOfResources; BM=64 BK=64 w4: OutOfResources; BM=64 BK=64 w8: OutOfResources
+      default {'BM': 64, 'BK': 256, 'num_warps': 4, 'BF16X2': True}
