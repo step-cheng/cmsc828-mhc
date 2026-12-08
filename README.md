@@ -89,6 +89,17 @@ These are kept in `gemm_mhc.py`:
   matrix multiplies, which we did not change, take a larger share of the time.
 - Not yet compared with vLLM's mHC kernels.
 
+**Files**
+
+| File | What it does |
+|---|---|
+| `fused_mhc.py` | Our 2 mHC kernels. **K1** (`combine_project`) mixes the sub-layer output into the 4 streams and computes the next projection in the same pass. **K2** (`mix_aggregate_norm`) runs Sinkhorn, merges the 4 streams into 1, and applies RMSNorm. |
+| `gemm_mhc.py` | Matrix multiplies used with K1. `splitk_partials` is our split-K GEMM: it leaves the partial sums for K1 to add up. The file also keeps the slower GEMM-fused experiments. |
+| `layer_gemm_bench.py` | Builds one full decoder layer in each version (no mHC, TE, ours, experiments) and times it. The tables above come from here. |
+| `test_gemm_mhc.py` | Correctness tests. Our outputs are checked against PyTorch and against the unfused path. |
+| `layer_bench.py` | Shared layer-benchmark helpers: TE's mHC ops, parameter packing, CUDA-graph timing. |
+| `postmix.py` | An experimental variant used by `layer_gemm_bench.py` (versions L4 / L4f). |
+
 **Run it**
 
 ```bash
