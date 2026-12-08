@@ -11,6 +11,11 @@ Versions:
   naive_fix : the same, with its sinkhorn replaced by a per-token row softmax + 20 normalizations
               (only used to check that our weight packing matches Stephen's layer)
   no_mhc    : the same attention + MLP with a plain residual on a single stream (cost without mHC)
+  fused     : our kernels (fused_mhc.py): K1 = combine + next projection, K2 = scale + sinkhorn +
+              aggregate + RMSNorm. The layer's first projection is K1 without combine and its last
+              combine is TE's (in a deeper model it would fuse with the next layer's projection).
+  *_graph   : the same version captured once into a CUDA Graph and replayed (removes launch cost
+              only; no kernel changes). Control for how much of a speedup is just fewer launches.
 
 Every version is checked against te_ref. Timing: triton.testing.do_bench, median, in ms.
 """
@@ -24,6 +29,7 @@ import torch.nn.functional as F
 import triton
 
 from bench_kernels import load_te_mhc
+import fused_mhc as fm
 
 N = 4
 
@@ -93,6 +99,56 @@ class MHCLayer(nn.Module):
         return self.block(x, self.mlp_params, self.base.post_attention_layernorm, self.base.mlp)
 
 
+class FusedMHCLayer(MHCLayer):
+    """Same layer, mHC done by K1 / K2. The residual is kept as (M, 4C)."""
+
+    def __init__(self, base, te):
+        super().__init__(base, TETritonMHC(te))
+        self.te = te
+        self.w_attn = base.input_layernorm.weight
+        self.w_mlp = base.post_attention_layernorm.weight
+        self.eps_attn = base.input_layernorm.eps
+        self.eps_mlp = base.post_attention_layernorm.eps
+        self.phi4_attn = fm.prep_phi(self.attn_params[0])  # weight re-layout, once
+        self.phi4_mlp = fm.prep_phi(self.mlp_params[0])
+
+    def forward(self, x):
+        B, T, C, n = x.shape
+        x = x.reshape(B * T, C * n)
+        _, alpha, beta = self.attn_params
+        _, part = fm.combine_project(None, None, x, None, self.phi4_attn)
+        h, H_post, H_res = fm.mix_aggregate_norm(part, x, alpha, beta, self.w_attn, self.eps_attn)
+        y = self.attention(h.view(B, T, C))
+
+        _, alpha, beta = self.mlp_params
+        x, part = fm.combine_project(y.reshape(B * T, C), H_post, x, H_res, self.phi4_mlp)
+        h, H_post, H_res = fm.mix_aggregate_norm(part, x, alpha, beta, self.w_mlp, self.eps_mlp)
+        y = self.base.mlp(h.view(B, T, C))
+
+        out = self.te.mhc_fused_expand_combine(y, None, H_post.view(B, T, n),
+                                               x.view(B, T, C, n), H_res.view(B, T, n, n), n)
+        return out
+
+
+def cuda_graph(fn):
+    """Capture fn() once (after warm-up / autotuning) and return a replay function."""
+    s = torch.cuda.Stream()
+    s.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(s):
+        for _ in range(3):
+            fn()
+    torch.cuda.current_stream().wait_stream(s)
+    g = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(g):
+        out = fn()
+
+    def replay():
+        g.replay()
+        return out
+
+    return replay
+
+
 def no_mhc_forward(base, h):
     """Same attention + MLP, plain pre-norm residual on one stream (B, T, C)."""
     T = h.shape[1]
@@ -122,13 +178,23 @@ def run_case(B, T, C, heads, ffn, dtype, args, te, bm, rows):
     fix_layer.load_state_dict(base.state_dict())
     fix_layer.sinkhorn_knopp = lambda m: softmax_sinkhorn(m, fix_layer.sk_iterations).to(m.dtype)
 
+    # build each wrapper once, so weight packing is not inside the timed call
+    tri_layer = MHCLayer(base, TETritonMHC(te)) if te else None
+    fused_layer = FusedMHCLayer(base, te) if te else None
+    ref_layer = MHCLayer(base, TERefMHC(bm))
     versions = {
-        "te_triton": (lambda: MHCLayer(base, TETritonMHC(te))(x)) if te else None,
-        "te_ref": lambda: MHCLayer(base, TERefMHC(bm))(x),
+        "te_triton": (lambda: tri_layer(x)) if te else None,
+        "fused": (lambda: fused_layer(x)) if te else None,
+        "te_ref": lambda: ref_layer(x),
         "naive": lambda: base(x_naive).permute(0, 1, 3, 2),
         "naive_fix": lambda: fix_layer(x_naive).permute(0, 1, 3, 2),
         "no_mhc": lambda: no_mhc_forward(base, h1),
     }
+
+    for name in args.skip:
+        versions.pop(name, None)
+    for name in args.graph:
+        versions[f"{name}_graph"] = ("graph", versions.get(name))
 
     with torch.no_grad():
         ref = versions["te_ref"]().float()
@@ -139,9 +205,13 @@ def run_case(B, T, C, heads, ffn, dtype, args, te, bm, rows):
                 rows.append(row)
                 continue
             try:
+                if isinstance(fn, tuple):
+                    if fn[1] is None:
+                        raise RuntimeError("base version not available")
+                    fn = cuda_graph(fn[1])
                 out = fn()
                 torch.cuda.synchronize()
-                if name != "no_mhc":
+                if not name.startswith("no_mhc"):
                     err = (out.float() - ref).abs()
                     row["max_err"] = err.max().item()
                     row["mean_err"] = err.mean().item()
@@ -180,6 +250,9 @@ def main():
     p.add_argument("--ffn-mult", type=int, default=4)
     p.add_argument("--warmup", type=int, default=25)
     p.add_argument("--rep", type=int, default=100)
+    p.add_argument("--graph", nargs="*", default=["te_triton", "fused", "no_mhc"],
+                   help="versions to also time as a CUDA Graph")
+    p.add_argument("--skip", nargs="*", default=[], help="versions to skip, e.g. naive naive_fix")
     p.add_argument("--te-root", default=os.path.join(here, "TransformerEngine"))
     args = p.parse_args()
 
