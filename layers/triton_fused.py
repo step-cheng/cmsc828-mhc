@@ -107,7 +107,7 @@ class _PostFn(torch.autograd.Function):
 
 class mHCDecoderLayerTritonFused(SharedSublayers):
     layout = "BTnC"
-    supports_n = (2, 4, 8, 16)  # powers of two
+    supports_n = (2, 4, 8)  # n = 16: the 288-mix projection tile does not fit in shared memory
 
     def __init__(self, cfg: LayerConfig):
         super().__init__(cfg)

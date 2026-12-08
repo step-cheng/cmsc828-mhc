@@ -51,9 +51,19 @@ def main():
     def bc_values(elems_list):
         return sorted({K._block_c(C, n, e) for e in elems_list if K._block_c(C, n, e) <= C})
 
+    H64 = x3.double().view(M, Kd) @ phi.double().T
+    for label, bf in (("tf32", False), ("bf16x2", True)):
+        Hx, _ = K.mhc_proj(x3, phi, dict(BF16X2=bf))
+        err = ((Hx[:, :phi.shape[0]].double() - H64).norm() / H64.norm()).item()
+        print(f"# projection {label}: rel. error vs fp64 {err:.2e}")
     spaces = {
         "proj": (lambda c: K.mhc_proj(x3, phi, c), xb,
-                 dict(BM=[16, 32, 64, 128], BK=[64, 128, 256], num_warps=[4, 8])),
+                 dict(BM=[16, 32, 64, 128], BK=[64, 128, 256], num_warps=[4, 8], BF16X2=[True, False])),
+        "post_fwd_nonext": (lambda c: K.mhc_post_fwd(f2, x3, post, R, None, c), 2 * xb + cb,
+                            dict(BM=[4, 8, 16, 32], BC=bc_values([256, 512, 1024]), num_warps=[2, 4, 8])),
+        "post_fwd_fused_proj": (lambda c: K.mhc_post_fwd(f2, x3, post, R, phi, c), 2 * xb + cb,
+                                dict(BM=[16, 32, 64], BC=bc_values([64, 128, 256]), num_warps=[2, 4, 8],
+                                     FUSE_PROJ=[True], BF16X2=[True, False])),
         "pre_fwd": (lambda c: K.mhc_pre_fwd(x3, H, sq, alpha, beta, w, 20, EPS, 1e-6, c), xb + 3 * cb,
                     dict(BM=[2, 4, 8, 16, 32], BC=bc_values([256, 512, 1024, 2048]), num_warps=[2, 4, 8])),
         "post_fwd": (lambda c: K.mhc_post_fwd(f2, x3, post, R, phi, c), 2 * xb + cb,
@@ -65,8 +75,7 @@ def main():
                            dict(BM=[2, 4, 8, 16, 32], BC=bc_values([256, 512, 1024]), num_warps=[2, 4, 8])),
         "pre_bwd_dx": (lambda c: K.mhc_pre_bwd(x3, go3, f2, gu2, w, phi, alpha, beta, H, sq, pre, R, s, 20, EPS,
                                                post, cfg_dx=c), None,
-                       dict(BM=[16, 32, 64], BC=bc_values([32, 64, 128, 256]), num_warps=[4, 8],
-                            FUSE_DPHI=[True, False], WAVES=[1, 2, 4])),
+                       dict(BM=[16, 32, 64], BC=bc_values([64, 128, 256]), num_warps=[2, 4, 8])),
     }
     # the two backward kernels run together; time the whole backward for each, with the other at default
     bwd_bytes = (2 * xb + 2 * cb) + (2 * xb + cb + xb + cb)

@@ -1,6 +1,6 @@
 """
 Fused Triton kernels for an mHC decoder layer (TransformerEngine's mHC conventions, any n that is a
-power of two). Residual stream x: (M, n, C) bf16, M = B*T tokens, K = n*C, N = 2n + n*n mixes.
+power of two up to 8). Residual stream x: (M, n, C) bf16, M = B*T tokens, K = n*C, N = 2n + n*n mixes.
 
 Per mHC block   x -> u = RMSNorm(sum_i pre_i x_i) -> f = sublayer(u) -> x' = post*f + R^T x
 the forward needs 2 kernels instead of TE's 6 (projection, scale, sinkhorn, aggregate, RMSNorm,
@@ -121,8 +121,26 @@ def _load_mix_inputs(H_ptr, sq_ptr, alpha_ptr, beta_ptr, offs_m, mask_m, K, eps_
 # forward kernels
 # ----------------------------------------------------------------------------------------------
 @triton.jit
+def _proj_dot(Xb, phi_ptr, offs, mask, acc, BF16X2: tl.constexpr):
+    """acc += Xb @ phi_tile^T for a bf16 activation tile Xb and an fp32 phi tile.
+    BF16X2: split phi in registers into bf16 hi + lo (hi + lo == phi to ~2^-16 relative) and do two bf16
+    MMAs with fp32 accumulation. Both more precise than a single tf32 MMA (rel. error vs fp64 9.6e-6
+    vs 4.2e-4 at n=4, C=1024) and faster (bf16 operands, no fp32 copy of the activation tile).
+    Otherwise one tf32 MMA, TE's choice."""
+    P = tl.load(phi_ptr + offs, mask=mask, other=0.0)
+    if BF16X2:
+        hi = P.to(tl.bfloat16)
+        lo = (P - hi.to(tl.float32)).to(tl.bfloat16)
+        acc = tl.dot(Xb, tl.trans(hi), acc)
+        acc = tl.dot(Xb, tl.trans(lo), acc)
+    else:
+        acc = tl.dot(Xb.to(tl.float32), tl.trans(P), acc, input_precision="tf32")
+    return acc
+
+
+@triton.jit
 def _proj_kernel(x_ptr, phi_ptr, H_ptr, sq_ptr, M, K, N,
-                 NP: tl.constexpr, BM: tl.constexpr, BK: tl.constexpr):
+                 NP: tl.constexpr, BM: tl.constexpr, BK: tl.constexpr, BF16X2: tl.constexpr):
     pid = tl.program_id(0)
     offs_m = pid * BM + tl.arange(0, BM)
     mask_m = offs_m < M
@@ -131,9 +149,10 @@ def _proj_kernel(x_ptr, phi_ptr, H_ptr, sq_ptr, M, K, N,
     acc = tl.zeros([BM, NP], dtype=tl.float32)
     sq = tl.zeros([BM], dtype=tl.float32)
     for k0 in range(0, K, BK):
-        X = tl.load(x_ptr + offs_m[:, None] * K + k0 + ar_k[None, :], mask=mask_m[:, None], other=0.0).to(tl.float32)
-        P = tl.load(phi_ptr + ar_np[:, None] * K + k0 + ar_k[None, :], mask=(ar_np < N)[:, None], other=0.0)
-        acc = tl.dot(X, tl.trans(P), acc, input_precision="tf32")
+        Xb = tl.load(x_ptr + offs_m[:, None] * K + k0 + ar_k[None, :], mask=mask_m[:, None], other=0.0)
+        acc = _proj_dot(Xb, phi_ptr, ar_np[:, None] * K + k0 + ar_k[None, :], (ar_np < N)[:, None], acc,
+                        BF16X2)
+        X = Xb.to(tl.float32)
         sq += tl.sum(X * X, axis=1)
     tl.store(H_ptr + offs_m[:, None] * NP + ar_np[None, :], acc, mask=mask_m[:, None])
     tl.store(sq_ptr + offs_m, sq, mask=mask_m)
@@ -185,7 +204,7 @@ def _pre_fwd_kernel(x_ptr, H_ptr, sq_ptr, alpha_ptr, beta_ptr, w_ptr,
 @triton.jit
 def _post_fwd_kernel(f_ptr, x_ptr, post_ptr, R_ptr, out_ptr, phi_ptr, H_ptr, sq_ptr,
                      M, C, K, N,
-                     n: tl.constexpr, NP: tl.constexpr, HAS_NEXT: tl.constexpr,
+                     n: tl.constexpr, NP: tl.constexpr, HAS_NEXT: tl.constexpr, BF16X2: tl.constexpr,
                      BM: tl.constexpr, BC: tl.constexpr):
     pid = tl.program_id(0)
     offs_m = pid * BM + tl.arange(0, BM)
@@ -213,9 +232,10 @@ def _post_fwd_kernel(f_ptr, x_ptr, post_ptr, R_ptr, out_ptr, phi_ptr, H_ptr, sq_
         Ob = O.to(out_ptr.dtype.element_ty)
         tl.store(out_ptr + offs_m[:, None, None] * K + ar_n[None, :, None] * C + c0 + ar_c[None, None, :], Ob, mask=m3)
         if HAS_NEXT:
-            O2 = tl.reshape(Ob.to(tl.float32), (BM, n * BC))
-            P = tl.load(phi_ptr + ar_np[:, None] * K + c0 + kk_col[None, :], mask=(ar_np < N)[:, None], other=0.0)
-            acc = tl.dot(O2, tl.trans(P), acc, input_precision="tf32")
+            O2b = tl.reshape(Ob, (BM, n * BC))
+            acc = _proj_dot(O2b, phi_ptr, ar_np[:, None] * K + c0 + kk_col[None, :], (ar_np < N)[:, None],
+                            acc, BF16X2)
+            O2 = O2b.to(tl.float32)
             sq += tl.sum(O2 * O2, axis=1)
     if HAS_NEXT:
         tl.store(H_ptr + offs_m[:, None] * NP + ar_np[None, :], acc, mask=mask_m[:, None])
@@ -314,12 +334,14 @@ def _pre_bwd_reduce_kernel(x_ptr, go_ptr, f_ptr, gu_ptr, w_ptr, H_ptr, sq_ptr, s
 
 @triton.jit
 def _pre_bwd_dx_kernel(x_ptr, go_ptr, gu_ptr, w_ptr, pre_ptr, R_ptr, s_ptr, cagg_ptr, gsq_ptr, gH_ptr, phi_ptr,
-                       postprev_ptr, gx_ptr, gfprev_ptr, gphi_part_ptr, gw_part_ptr,
+                       postprev_ptr, gx_ptr, gfprev_ptr, gw_part_ptr,
                        M, C, K, N,
-                       n: tl.constexpr, NP: tl.constexpr, HAS_PREV: tl.constexpr, FUSE_DPHI: tl.constexpr,
-                       BM: tl.constexpr, BC: tl.constexpr, SPLIT_M: tl.constexpr):
-    pid_c = tl.program_id(0)
-    pid_m = tl.program_id(1)
+                       n: tl.constexpr, NP: tl.constexpr, HAS_PREV: tl.constexpr,
+                       BM: tl.constexpr, BC: tl.constexpr):
+    """One (token block, column block) tile of grad_x, all n streams. d phi = g_H^T x is left to
+    cuBLAS (faster than accumulating it here); d norm-weight is written as per-token-block partials."""
+    pid_m = tl.program_id(0)
+    pid_c = tl.program_id(1)
     c0 = pid_c * BC
     ar_n = tl.arange(0, n)
     ar_c = tl.arange(0, BC)
@@ -327,46 +349,37 @@ def _pre_bwd_dx_kernel(x_ptr, go_ptr, gu_ptr, w_ptr, pre_ptr, R_ptr, s_ptr, cagg
     ar_kk = tl.arange(0, n * BC)
     col = (ar_kk // BC) * C + c0 + (ar_kk % BC)    # flat (stream, c) -> column in K
     rr = ar_n[:, None] * n + ar_n[None, :]
+    offs_m = pid_m * BM + tl.arange(0, BM)
+    mask_m = offs_m < M
+    m2 = mask_m[:, None]
 
-    phiC = tl.load(phi_ptr + ar_np[:, None] * K + col[None, :], mask=(ar_np < N)[:, None], other=0.0)  # (NP, n*BC)
     w = tl.load(w_ptr + c0 + ar_c).to(tl.float32)
-    gphi = tl.zeros([NP, n * BC], dtype=tl.float32)
-    gw = tl.zeros([BC], dtype=tl.float32)
+    X2 = tl.load(x_ptr + offs_m[:, None] * K + col[None, :], mask=m2, other=0.0).to(tl.float32)
+    X3 = tl.reshape(X2, (BM, n, BC))
+    GU = tl.load(gu_ptr + offs_m[:, None] * C + c0 + ar_c[None, :], mask=m2, other=0.0).to(tl.float32)
+    pre = tl.load(pre_ptr + offs_m[:, None] * n + ar_n[None, :], mask=m2, other=0.0)
+    R = tl.load(R_ptr + offs_m[:, None, None] * (n * n) + rr[None, :, :], mask=mask_m[:, None, None], other=0.0)
+    s = tl.load(s_ptr + offs_m, mask=mask_m, other=0.0)
+    cagg = tl.load(cagg_ptr + offs_m, mask=mask_m, other=0.0)
+    gsq = tl.load(gsq_ptr + offs_m, mask=mask_m, other=0.0)
+    gH = tl.load(gH_ptr + offs_m[:, None] * NP + ar_np[None, :], mask=m2, other=0.0)
+    phiC = tl.load(phi_ptr + ar_np[:, None] * K + col[None, :], mask=(ar_np < N)[:, None], other=0.0)  # (NP, n*BC)
 
-    for mb in range(pid_m, tl.cdiv(M, BM), SPLIT_M):
-        offs_m = mb * BM + tl.arange(0, BM)
-        mask_m = offs_m < M
-        m2 = mask_m[:, None]
-        X2 = tl.load(x_ptr + offs_m[:, None] * K + col[None, :], mask=m2, other=0.0).to(tl.float32)
-        X3 = tl.reshape(X2, (BM, n, BC))
-        GU = tl.load(gu_ptr + offs_m[:, None] * C + c0 + ar_c[None, :], mask=m2, other=0.0).to(tl.float32)
-        pre = tl.load(pre_ptr + offs_m[:, None] * n + ar_n[None, :], mask=m2, other=0.0)
-        R = tl.load(R_ptr + offs_m[:, None, None] * (n * n) + rr[None, :, :], mask=mask_m[:, None, None], other=0.0)
-        s = tl.load(s_ptr + offs_m, mask=mask_m, other=0.0)
-        cagg = tl.load(cagg_ptr + offs_m, mask=mask_m, other=0.0)
-        gsq = tl.load(gsq_ptr + offs_m, mask=mask_m, other=0.0)
-        gH = tl.load(gH_ptr + offs_m[:, None] * NP + ar_np[None, :], mask=m2, other=0.0)
-
-        agg = tl.sum(X3 * pre[:, :, None], axis=1).to(gx_ptr.dtype.element_ty).to(tl.float32)
-        g_agg = s[:, None] * GU * w[None, :] - cagg[:, None] * agg
-        GX3 = pre[:, :, None] * g_agg[:, None, :] + 2.0 * X3 * gsq[:, None, None]
-        for j in tl.static_range(n):
-            GOj = tl.load(go_ptr + offs_m[:, None] * K + j * C + c0 + ar_c[None, :], mask=m2, other=0.0).to(tl.float32)
-            Rj = tl.sum(tl.where((ar_n == j)[None, None, :], R, 0.0), axis=2)   # R[:, :, j]
-            GX3 += Rj[:, :, None] * GOj[:, None, :]
-        GX2 = tl.reshape(GX3, (BM, n * BC)) + tl.dot(gH, phiC, input_precision="tf32")
-        GXb = GX2.to(gx_ptr.dtype.element_ty)
-        tl.store(gx_ptr + offs_m[:, None] * K + col[None, :], GXb, mask=m2)
-        if HAS_PREV:
-            postp = tl.load(postprev_ptr + offs_m[:, None] * n + ar_n[None, :], mask=m2, other=0.0)
-            gf = tl.sum(tl.reshape(GXb.to(tl.float32), (BM, n, BC)) * postp[:, :, None], axis=1)
-            tl.store(gfprev_ptr + offs_m[:, None] * C + c0 + ar_c[None, :], gf.to(gfprev_ptr.dtype.element_ty), mask=m2)
-        if FUSE_DPHI:
-            gphi = tl.dot(tl.trans(gH), X2, gphi, input_precision="tf32")
-        gw += tl.sum(GU * (agg * s[:, None]).to(gx_ptr.dtype.element_ty).to(tl.float32), axis=0)
-
-    if FUSE_DPHI:
-        tl.store(gphi_part_ptr + pid_m * NP * K + ar_np[:, None] * K + col[None, :], gphi)
+    agg = tl.sum(X3 * pre[:, :, None], axis=1).to(gx_ptr.dtype.element_ty).to(tl.float32)
+    g_agg = s[:, None] * GU * w[None, :] - cagg[:, None] * agg
+    GX3 = pre[:, :, None] * g_agg[:, None, :] + 2.0 * X3 * gsq[:, None, None]
+    for j in tl.static_range(n):
+        GOj = tl.load(go_ptr + offs_m[:, None] * K + j * C + c0 + ar_c[None, :], mask=m2, other=0.0).to(tl.float32)
+        Rj = tl.sum(tl.where((ar_n == j)[None, None, :], R, 0.0), axis=2)   # R[:, :, j]
+        GX3 += Rj[:, :, None] * GOj[:, None, :]
+    GX2 = tl.reshape(GX3, (BM, n * BC)) + tl.dot(gH, phiC, input_precision="tf32")
+    GXb = GX2.to(gx_ptr.dtype.element_ty)
+    tl.store(gx_ptr + offs_m[:, None] * K + col[None, :], GXb, mask=m2)
+    if HAS_PREV:
+        postp = tl.load(postprev_ptr + offs_m[:, None] * n + ar_n[None, :], mask=m2, other=0.0)
+        gf = tl.sum(tl.reshape(GXb.to(tl.float32), (BM, n, BC)) * postp[:, :, None], axis=1)
+        tl.store(gfprev_ptr + offs_m[:, None] * C + c0 + ar_c[None, :], gf.to(gfprev_ptr.dtype.element_ty), mask=m2)
+    gw = tl.sum(GU * (agg * s[:, None]).to(gx_ptr.dtype.element_ty).to(tl.float32), axis=0)
     tl.store(gw_part_ptr + pid_m * C + c0 + ar_c, gw)
 
 
@@ -380,14 +393,18 @@ def _block_c(C, n, elems):
     return bc
 
 
+# Block sizes found by scripts/tune_fused_kernels.py on an H200 (M = 8192, n = 4, C = 1024);
+# BC is expressed as elements per token-row (n * BC) so the same tile size carries over to other n.
 DEFAULTS = {
-    "proj": lambda n, C: dict(BM=64, BK=128, num_warps=8),
-    "pre_fwd": lambda n, C: dict(BM=8, BC=_block_c(C, n, 512), num_warps=4),
-    "post_fwd": lambda n, C: dict(BM=64, BC=_block_c(C, n, 128), num_warps=8),
-    "post_bwd_gf": lambda n, C: dict(BM=16, BC=_block_c(C, n, 512), num_warps=4),
-    "pre_bwd_reduce": lambda n, C: dict(BM=8, BC=_block_c(C, n, 512), num_warps=4),
-    "pre_bwd_dx": lambda n, C: dict(BM=16, BC=_block_c(C, n, 128 if n <= 4 else 64), num_warps=4 if n <= 4 else 8,
-                                    FUSE_DPHI=True, WAVES=2),
+    # n >= 8: 2n + n^2 = 80 mixes pad to 128 rows, so a BK=256 phi tile no longer fits in shared memory
+    "proj": lambda n, C: dict(BM=64, BK=_block_c(n * C, 1, 256 if n <= 4 else 64), num_warps=4, BF16X2=True),
+    "pre_fwd": lambda n, C: dict(BM=4, BC=_block_c(C, n, 2048), num_warps=2),
+    # FUSE_PROJ=False: combine only (BM=4, n*BC=1024); with the projection epilogue the best tile is
+    # BM=32, n*BC=64 and the kernel is ~2x slower than combine + a separate projection
+    "post_fwd": lambda n, C: dict(BM=4, BC=_block_c(C, n, 1024), num_warps=2, FUSE_PROJ=False, BF16X2=True),
+    "post_bwd_gf": lambda n, C: dict(BM=8, BC=_block_c(C, n, 256), num_warps=4),
+    "pre_bwd_reduce": lambda n, C: dict(BM=4, BC=_block_c(C, n, 128), num_warps=2),
+    "pre_bwd_dx": lambda n, C: dict(BM=32, BC=_block_c(C, n, 128), num_warps=4 if n <= 4 else 8),
 }
 
 
@@ -398,6 +415,7 @@ def _cfg(name, n, C, cfg):
 
 
 def mhc_proj(x3, phi, cfg=None):
+    """H = x phi^T (M, NP) and sum(x^2) (M,). phi fp32; cfg BF16X2 picks the bf16x2 (default) or tf32 MMA."""
     M, n, C = x3.shape
     K, N, NP = n * C, mix_count(n), padded_mix_count(n)
     c = _cfg("proj", n, C, cfg)
@@ -405,7 +423,7 @@ def mhc_proj(x3, phi, cfg=None):
     sq = torch.empty(M, device=x3.device, dtype=torch.float32)
     assert K % c["BK"] == 0
     _proj_kernel[(triton.cdiv(M, c["BM"]),)](x3, phi, H, sq, M, K, N, NP=NP, BM=c["BM"], BK=c["BK"],
-                                             num_warps=c["num_warps"])
+                                             BF16X2=c["BF16X2"], num_warps=c["num_warps"])
     return H, sq
 
 
@@ -423,18 +441,24 @@ def mhc_pre_fwd(x3, H, sq, alpha, beta, w, iters, eps_rms, eps_norm, cfg=None):
     return u, pre, post, R, s
 
 
-def mhc_post_fwd(f2, x3, post, R, phi_next, cfg=None):
+def mhc_post_fwd(f2, x3, post, R, phi_next, cfg=None, cfg_proj=None):
+    """out = post * f + R^T x and, if phi_next is given, the next block's projection H / sum(out^2).
+    By default the projection is a separate mhc_proj on `out` (cheaper: the combine kernel alone runs
+    near bandwidth, while a projection epilogue forces small tiles); FUSE_PROJ=True folds it in."""
     M, n, C = x3.shape
     c = _cfg("post_fwd", n, C, cfg)
     out = torch.empty_like(x3)
     has_next = phi_next is not None
+    fuse = has_next and c["FUSE_PROJ"]
     NP = padded_mix_count(n)
-    H = torch.empty(M, NP, device=x3.device, dtype=torch.float32) if has_next else None
-    sq = torch.empty(M, device=x3.device, dtype=torch.float32) if has_next else None
-    _post_fwd_kernel[(triton.cdiv(M, c["BM"]),)](f2, x3, post, R, out, phi_next if has_next else x3,
-                                                 H if has_next else out, sq if has_next else out,
-                                                 M, C, n * C, mix_count(n), n=n, NP=NP, HAS_NEXT=has_next,
-                                                 BM=c["BM"], BC=c["BC"], num_warps=c["num_warps"])
+    H = torch.empty(M, NP, device=x3.device, dtype=torch.float32) if fuse else None
+    sq = torch.empty(M, device=x3.device, dtype=torch.float32) if fuse else None
+    _post_fwd_kernel[(triton.cdiv(M, c["BM"]),)](f2, x3, post, R, out, phi_next if fuse else x3,
+                                                 H if fuse else out, sq if fuse else out,
+                                                 M, C, n * C, mix_count(n), n=n, NP=NP, HAS_NEXT=fuse,
+                                                 BF16X2=c["BF16X2"], BM=c["BM"], BC=c["BC"], num_warps=c["num_warps"])
+    if has_next and not fuse:
+        H, sq = mhc_proj(out, phi_next, cfg_proj)
     return out, H, sq
 
 
@@ -467,25 +491,19 @@ def mhc_pre_bwd(x3, go3, f2, gu2, w, phi, alpha, beta, H, sq, pre, R, s, iters, 
                                      BM=c1["BM"], BC=c1["BC"], num_warps=c1["num_warps"])
 
     c2 = _cfg("pre_bwd_dx", n, C, cfg_dx)
-    col_blocks = C // c2["BC"]
-    split_m = max(1, min(triton.cdiv(M, c2["BM"]), triton.cdiv(c2["WAVES"] * num_sms(dev), col_blocks)))
-    fuse_dphi = c2["FUSE_DPHI"]
+    grid_m = triton.cdiv(M, c2["BM"])
     gx = torch.empty_like(x3)
     has_prev = post_prev is not None
     gf_prev = torch.empty(M, C, device=dev, dtype=x3.dtype) if has_prev else None
-    gphi_part = torch.empty(split_m, NP, K, device=dev, dtype=torch.float32) if fuse_dphi else gH
-    gw_part = torch.empty(split_m, C, device=dev, dtype=torch.float32)
-    _pre_bwd_dx_kernel[(col_blocks, split_m)](x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi,
-                                              post_prev if has_prev else pre, gx, gf_prev if has_prev else gx,
-                                              gphi_part, gw_part, M, C, K, N, n=n, NP=NP, HAS_PREV=has_prev,
-                                              FUSE_DPHI=fuse_dphi, BM=c2["BM"], BC=c2["BC"], SPLIT_M=split_m,
-                                              num_warps=c2["num_warps"])
+    gw_part = torch.empty(grid_m, C, device=dev, dtype=torch.float32)
+    _pre_bwd_dx_kernel[(grid_m, C // c2["BC"])](x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi,
+                                                post_prev if has_prev else pre, gx, gf_prev if has_prev else gx,
+                                                gw_part, M, C, K, N, n=n, NP=NP, HAS_PREV=has_prev,
+                                                BM=c2["BM"], BC=c2["BC"], num_warps=c2["num_warps"])
     psum = part.sum(0)
     dalpha = psum[:3]
     dbeta = psum[3:3 + N]
-    if fuse_dphi:
-        dphi = gphi_part.sum(0)[:N]
-    else:  # cuBLAS: g_H^T x with bf16 inputs, fp32 accumulation / output
-        dphi = torch.mm(gH[:, :N].T.to(x3.dtype), x3.view(M, K), out_dtype=torch.float32)
+    # d phi = g_H^T x on cuBLAS: bf16 inputs, fp32 accumulation and output
+    dphi = torch.mm(gH[:, :N].T.to(x3.dtype), x3.view(M, K), out_dtype=torch.float32)
     dw = gw_part.sum(0)
     return gx, dphi, dalpha, dbeta, dw, gf_prev

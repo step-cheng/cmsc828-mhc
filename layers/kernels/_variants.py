@@ -99,66 +99,6 @@ def launch_post_fwd_v3(f2, x3, post, R, phi_next, BM=32, BC=64, num_warps=4):
     return out, Hp, sqp
 
 
-# backward dx on a 2-D grid (token block, column block), no persistent loop; d phi left to cuBLAS,
-# d norm-weight written as per-token-block partials
-@triton.jit
-def dx_v3(x_ptr, go_ptr, gu_ptr, w_ptr, pre_ptr, R_ptr, s_ptr, cagg_ptr, gsq_ptr, gH_ptr, phi_ptr,
-          postprev_ptr, gx_ptr, gfprev_ptr, gw_part_ptr,
-          M, C, K, N,
-          n: tl.constexpr, NP: tl.constexpr, HAS_PREV: tl.constexpr, BM: tl.constexpr, BC: tl.constexpr):
-    pid_m = tl.program_id(0)
-    pid_c = tl.program_id(1)
-    c0 = pid_c * BC
-    ar_n = tl.arange(0, n)
-    ar_c = tl.arange(0, BC)
-    ar_np = tl.arange(0, NP)
-    ar_kk = tl.arange(0, n * BC)
-    col = (ar_kk // BC) * C + c0 + (ar_kk % BC)
-    rr = ar_n[:, None] * n + ar_n[None, :]
-    offs_m = pid_m * BM + tl.arange(0, BM)
-    mask_m = offs_m < M
-    m2 = mask_m[:, None]
-    w = tl.load(w_ptr + c0 + ar_c).to(tl.float32)
-    X2 = tl.load(x_ptr + offs_m[:, None] * K + col[None, :], mask=m2, other=0.0).to(tl.float32)
-    X3 = tl.reshape(X2, (BM, n, BC))
-    GU = tl.load(gu_ptr + offs_m[:, None] * C + c0 + ar_c[None, :], mask=m2, other=0.0).to(tl.float32)
-    pre = tl.load(pre_ptr + offs_m[:, None] * n + ar_n[None, :], mask=m2, other=0.0)
-    R = tl.load(R_ptr + offs_m[:, None, None] * (n * n) + rr[None, :, :], mask=mask_m[:, None, None], other=0.0)
-    s = tl.load(s_ptr + offs_m, mask=mask_m, other=0.0)
-    cagg = tl.load(cagg_ptr + offs_m, mask=mask_m, other=0.0)
-    gsq = tl.load(gsq_ptr + offs_m, mask=mask_m, other=0.0)
-    gH = tl.load(gH_ptr + offs_m[:, None] * NP + ar_np[None, :], mask=m2, other=0.0)
-    phiC = tl.load(phi_ptr + ar_np[:, None] * K + col[None, :], mask=(ar_np < N)[:, None], other=0.0)
-    agg = tl.sum(X3 * pre[:, :, None], axis=1).to(gx_ptr.dtype.element_ty).to(tl.float32)
-    g_agg = s[:, None] * GU * w[None, :] - cagg[:, None] * agg
-    GX3 = pre[:, :, None] * g_agg[:, None, :] + 2.0 * X3 * gsq[:, None, None]
-    for j in tl.static_range(n):
-        GOj = tl.load(go_ptr + offs_m[:, None] * K + j * C + c0 + ar_c[None, :], mask=m2, other=0.0).to(tl.float32)
-        Rj = tl.sum(tl.where((ar_n == j)[None, None, :], R, 0.0), axis=2)
-        GX3 += Rj[:, :, None] * GOj[:, None, :]
-    GX2 = tl.reshape(GX3, (BM, n * BC)) + tl.dot(gH, phiC, input_precision="tf32")
-    GXb = GX2.to(gx_ptr.dtype.element_ty)
-    tl.store(gx_ptr + offs_m[:, None] * K + col[None, :], GXb, mask=m2)
-    if HAS_PREV:
-        postp = tl.load(postprev_ptr + offs_m[:, None] * n + ar_n[None, :], mask=m2, other=0.0)
-        gf = tl.sum(tl.reshape(GXb.to(tl.float32), (BM, n, BC)) * postp[:, :, None], axis=1)
-        tl.store(gfprev_ptr + offs_m[:, None] * C + c0 + ar_c[None, :], gf.to(gfprev_ptr.dtype.element_ty), mask=m2)
-    gw = tl.sum(GU * (agg * s[:, None]).to(gx_ptr.dtype.element_ty).to(tl.float32), axis=0)
-    tl.store(gw_part_ptr + pid_m * C + c0 + ar_c, gw)
-
-
-def launch_dx_v3(x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post_prev, BM=32, BC=32, num_warps=4):
-    M, n, C = x3.shape
-    NP = padded_mix_count(n)
-    gm = triton.cdiv(M, BM)
-    gx = torch.empty_like(x3)
-    gf = torch.empty(M, C, device=x3.device, dtype=x3.dtype)
-    gw_part = torch.empty(gm, C, device=x3.device, dtype=torch.float32)
-    dx_v3[(gm, C // BC)](x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post_prev, gx, gf, gw_part,
-                         M, C, n * C, mix_count(n), n=n, NP=NP, HAS_PREV=True, BM=BM, BC=BC, num_warps=num_warps)
-    return gx, gf, gw_part
-
-
 # backward reduce: element-wise accumulators, reduced over the hidden dim only once at the end
 @triton.jit
 def reduce_v2(x_ptr, go_ptr, f_ptr, gu_ptr, w_ptr, H_ptr, sq_ptr, s_ptr, alpha_ptr, beta_ptr,

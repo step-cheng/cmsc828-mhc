@@ -82,11 +82,7 @@ def main():
                                            EPS, **kw)
         db = 3 * xb + 2 * cb
         ref_gx, _, _, _, ref_dw, ref_gf = K.mhc_pre_bwd(x3, go3, f2, gu2, w, phi, alpha, beta, H, sq, pre, R, s, 20,
-                                                         EPS, post, cfg_dx=dict(FUSE_DPHI=False))
-        gx, gf, gw_part = V.launch_dx_v3(x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post)
-        print(f"dx v3 check: gx {diff(gx, ref_gx):.1e}  gf {diff(gf, ref_gf):.1e}  dw {diff(gw_part.sum(0), ref_dw):.1e}")
-        best("dx v3", lambda **c: V.launch_dx_v3(x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post, **c),
-             dict(BM=[16, 32, 64], BC=[b for b in (16, 32, 64) if C % b == 0], num_warps=[2, 4, 8]), db)
+                                                         EPS, post)
         return
 
     # ---- backward reduce ----
@@ -108,24 +104,21 @@ def main():
     gH, gsq, cagg, _ = ref
     db = 3 * xb + 2 * cb
     ref_gx, _, _, _, ref_dw, ref_gf = K.mhc_pre_bwd(x3, go3, f2, gu2, w, phi, alpha, beta, H, sq, pre, R, s, 20, EPS,
-                                                     post, cfg_dx=dict(FUSE_DPHI=False))
+                                                     post)
     gx, gf, gw_part = V.launch_dx_v2(x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post)
     print(f"dx v2 check: gx {diff(gx, ref_gx):.1e}  gf {diff(gf, ref_gf):.1e}  dw {diff(gw_part.sum(0), ref_dw):.1e}")
 
-    def cur_dx(BM, BC, num_warps, waves):
+    def cur_dx(BM, BC, num_warps):
         M_, n_, C_ = x3.shape
-        NP = K.padded_mix_count(n_)
-        col_blocks = C_ // BC
-        split_m = max(1, min(triton.cdiv(M_, BM), triton.cdiv(waves * K.num_sms(x3.device), col_blocks)))
+        gm = triton.cdiv(M_, BM)
         gx_ = torch.empty_like(x3)
         gf_ = torch.empty(M_, C_, device=dev, dtype=bf)
-        gw_ = torch.empty(split_m, C_, device=dev, dtype=torch.float32)
-        K._pre_bwd_dx_kernel[(col_blocks, split_m)](x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post, gx_, gf_,
-                                                    gH, gw_, M_, C_, n_ * C_, K.mix_count(n_), n=n_, NP=NP,
-                                                    HAS_PREV=True, FUSE_DPHI=False, BM=BM, BC=BC, SPLIT_M=split_m,
-                                                    num_warps=num_warps)
+        gw_ = torch.empty(gm, C_, device=dev, dtype=torch.float32)
+        K._pre_bwd_dx_kernel[(gm, C_ // BC)](x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post, gx_, gf_, gw_,
+                                             M_, C_, n_ * C_, K.mix_count(n_), n=n_, NP=K.padded_mix_count(n_),
+                                             HAS_PREV=True, BM=BM, BC=BC, num_warps=num_warps)
 
-    best("dx current", cur_dx, dict(BM=[16, 32], BC=[b for b in bcs if b <= 64], num_warps=[4, 8], waves=[2, 4]), db)
+    best("dx current", cur_dx, dict(BM=[16, 32, 64], BC=[b for b in bcs if b <= 64], num_warps=[2, 4, 8]), db)
     best("dx v2", lambda **c: V.launch_dx_v2(x3, go3, gu2, w, pre, R, s, cagg, gsq, gH, phi, post, **c),
          dict(BM=[16, 32, 64], BC=bcs, num_warps=[4, 8], waves=[2, 4, 8]), db)
     print(f"  dphi cuBLAS GEMM      {t(lambda: torch.mm(gH[:, :K.mix_count(n)].T.to(bf), x3.view(M, -1), out_dtype=torch.float32)):8.1f} us")
