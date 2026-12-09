@@ -25,6 +25,43 @@ https://huggingface.co/spaces/Ypeng12/mhc-kernel-fusion
 
 
 
+## Fused layer: ypeng12 forward + layer-fusion backward
+
+`triton_fused` now uses the ypeng12 forward with the existing backward:
+
+- **Forward**: 2 kernels per block boundary instead of 3.
+  - `mhc_post_proj` combines `x' = post*f + R^T x` and computes the next block's projection partials in the same pass over `x'`.
+  - `mhc_pre_part` reduces the partials and does the mix scaling, Sinkhorn, aggregate and RMSNorm.
+- **Backward**: unchanged. The forward saves the same tensors (H, sum x², pre, post, R, s).
+- **n = 2, 4, 8**: `scripts/gen_post_proj.py` generates one combine + projection kernel per n into `layers/kernels/mhc_post_proj_gen.py`. Re-run the script after editing it; do not edit the generated file.
+- **Old forward**: still available as `triton_fused_v1`, for comparison.
+
+**Status (H100).**
+- Output and every gradient match the fp32 reference for n = 2, 4, 8.
+- Faster than `triton_fused_v1`:
+  - at small and medium token counts, up to 30× at n = 8;
+  - at n = 2 and n = 4 on every size tested.
+- Known slow spots, being fixed:
+  - n = 4 is 1–11% slower than the original n = 4-only ypeng12 kernels;
+  - n = 8 with ≥ 8192 tokens is 1.4–1.7× slower than `triton_fused_v1`.
+
+```bash
+# correctness: output + every gradient vs the fp32 reference
+python tests/test_layers.py --n 4 --impls nvidiaref triton_fused triton_fused_v1
+python tests/test_layers.py --n 8 --layers 2 --seq 100 --hidden 128 --impls nvidiaref triton_fused triton_fused_v1
+python tests/test_no_cycles.py
+
+# kernel forward: v1 vs v2 (vs the original ypeng12 kernels if --ypeng12-dir has fused_mhc.py)
+python scripts/bench_forward_v2.py
+python scripts/bench_forward_parts.py     # time of each forward kernel separately
+
+# whole layer, forward and forward+backward
+python bench_layers.py --impls no_mhc tilelang triton_fused_v1 triton_fused --sweep base n batch hidden
+
+# after editing scripts/gen_post_proj.py
+python scripts/gen_post_proj.py
+```
+
 ## How to run
 
 You need an NVIDIA GPU with more than 5 GB of memory, gcc ≥ 11, and a CUDA toolkit whose version matches torch's CUDA.
