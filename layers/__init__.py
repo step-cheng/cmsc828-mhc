@@ -16,6 +16,7 @@ _REGISTRY = {
     "triton":        ("triton_mHClayer",   "mHCDecoderLayerTriton"),       # TE Triton kernels
     "tilelang":      ("tilelang_mHClayer", "mHCDecoderLayerTileLang"),     # TileKernels kernels
     "triton_fused":  ("triton_fused",      "mHCDecoderLayerTritonFused"),  # ours, fused
+    "triton_fused_v1": ("triton_fused",    "mHCDecoderLayerTritonFusedV1"),  # ours, 3-kernel forward
 }
 
 IMPLEMENTATIONS = list(_REGISTRY)

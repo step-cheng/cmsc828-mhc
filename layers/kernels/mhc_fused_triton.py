@@ -26,9 +26,13 @@ and the backward needs 2 kernels + 1 cuBLAS GEMM instead of ~10 kernels plus aut
   d phi = g_H^T x  cuBLAS (bf16 in, fp32 out); faster than accumulating it inside _pre_bwd_dx.
   _post_bwd_gf     g_f = sum_j post_j g_out_j, only for the last block (no next block to fuse into).
 """
+import weakref
+
 import torch
 import triton
 import triton.language as tl
+
+from . import mhc_post_proj_gen as _gen
 
 
 def mix_count(n):
@@ -510,3 +514,156 @@ def mhc_pre_bwd(x3, go3, f2, gu2, w, phi, alpha, beta, H, sq, pre, R, s, iters, 
     dphi = torch.mm(gH[:, :N].T.to(x3.dtype), x3.view(M, K), out_dtype=torch.float32)
     dw = gw_part.sum(0)
     return gx, dphi, dalpha, dbeta, dw, gf_prev
+
+
+# ----------------------------------------------------------------------------------------------
+# forward v2 (from the ypeng12 branch, generalised to n = 2, 4, 8): 2 kernels per mHC block
+#
+#   _post_proj  (one kernel per n, generated with the streams unrolled into 2-D tiles:
+#               layers/kernels/mhc_post_proj_gen.py, scripts/gen_post_proj.py)
+#               x' = post * f + R^T x  AND  the next block's projection partials (x' phi^T, sum x'^2)
+#               in the same pass, while x' is still in registers. phi is split into bf16 hi + lo ONCE
+#               per weight version (phi_split, cached), laid out (2, K, NP) so a tile is a plain
+#               (n*BC, NP) MMA operand; no per-tile split, no fp32 copy. Writes partial sums over a
+#               slice of C: with few tokens C is split across programs (SPLIT > 1) to fill the GPU.
+#               Without a combine (first block) it is the projection alone.
+#   _pre_part   reduces the partials, writes H / sum x^2 (for the backward), then mix scaling +
+#               sigmoid + Sinkhorn + aggregate + the sublayer RMSNorm. One program per token, the
+#               whole row in registers, so u is written once (no second normalisation pass).
+#
+# Same math and rounding as _proj + _pre_fwd + _post_fwd (TE conventions), and the same tensors are
+# handed to the backward (H, sq, pre, post, R, s), so the backward kernels above are unchanged.
+# ----------------------------------------------------------------------------------------------
+_PHI_SPLIT = {}  # id(phi) -> (weakref to phi, (version, dtype), split); see phi_split
+
+
+def phi_split(phi, n, dtype=torch.bfloat16):
+    """phi (N, K) fp32 -> (2, K, NP) [hi, lo] in dtype, hi + lo == phi to ~2^-16 relative, columns
+    padded to NP. Cached per weight tensor (pass the Parameter itself, not a fresh .detach()): an
+    optimizer step updates phi in place, bumps its version and triggers one recompute; the entry is
+    dropped when the tensor is freed. Keyed by id + weakref identity check, not by address (a freed
+    weight's address is reused by the next allocation)."""
+    key = id(phi)
+    hit = _PHI_SPLIT.get(key)
+    if hit is not None and hit[0]() is phi and hit[1] == (phi._version, dtype):
+        return hit[2]
+    N, K = phi.shape
+    NP = padded_mix_count(n)
+    with torch.no_grad():
+        p = torch.zeros(K, NP, device=phi.device, dtype=torch.float32)
+        p[:, :N] = phi.float().T
+        hi = p.to(dtype)
+        lo = (p - hi.float()).to(dtype)
+        out = torch.stack([hi, lo]).contiguous()
+    _PHI_SPLIT[key] = (weakref.ref(phi, lambda _, k=key: _PHI_SPLIT.pop(k, None)), (phi._version, dtype), out)
+    return out
+
+
+@triton.jit
+def _pre_part_kernel(x_ptr, Hp_ptr, sqp_ptr, alpha_ptr, beta_ptr, w_ptr,
+                     u_ptr, H_ptr, sq_ptr, pre_ptr, post_ptr, R_ptr, s_ptr,
+                     M, C, K, SPLIT, eps_rms, eps_norm,
+                     n: tl.constexpr, NP: tl.constexpr, ITERS: tl.constexpr,
+                     BLOCK_S: tl.constexpr, BLOCK_C: tl.constexpr):
+    row = tl.program_id(0).to(tl.int64)
+    ar_n = tl.arange(0, n)
+    rr = ar_n[:, None] * n + ar_n[None, :]
+    offs_s = tl.arange(0, BLOCK_S)
+    ms = offs_s < SPLIT
+    srow = offs_s.to(tl.int64) * M + row
+
+    # reduce the projection partials (all splits in one load each) and keep H / sum x^2 for the backward
+    Hpre = tl.sum(tl.load(Hp_ptr + srow[:, None] * NP + ar_n[None, :], mask=ms[:, None], other=0.0), axis=0)
+    Hpost = tl.sum(tl.load(Hp_ptr + srow[:, None] * NP + n + ar_n[None, :], mask=ms[:, None], other=0.0), axis=0)
+    Hres = tl.sum(tl.load(Hp_ptr + srow[:, None, None] * NP + 2 * n + rr[None, :, :], mask=ms[:, None, None],
+                          other=0.0), axis=0)
+    sq = tl.sum(tl.load(sqp_ptr + srow, mask=ms, other=0.0), axis=0)
+    tl.store(H_ptr + row * NP + ar_n, Hpre)
+    tl.store(H_ptr + row * NP + n + ar_n, Hpost)
+    tl.store(H_ptr + row * NP + 2 * n + rr, Hres)
+    tl.store(sq_ptr + row, sq)
+
+    # mix scaling (as _load_mix_inputs), sigmoid, Sinkhorn (as _sinkhorn_fwd)
+    r = tl.rsqrt(sq / K + eps_rms)
+    a0 = tl.load(alpha_ptr)
+    a1 = tl.load(alpha_ptr + 1)
+    a2 = tl.load(alpha_ptr + 2)
+    pre = tl.sigmoid(Hpre * (a0 * r) + tl.load(beta_ptr + ar_n))
+    post = 2.0 * tl.sigmoid(Hpost * (a1 * r) + tl.load(beta_ptr + n + ar_n))
+    h_res = Hres * (a2 * r) + tl.load(beta_ptr + 2 * n + rr)
+    A = tl.exp(h_res - tl.max(h_res, axis=1)[:, None])
+    for _ in range(ITERS):
+        A = A / tl.sum(A, axis=1)[:, None]
+        A = A / tl.sum(A, axis=0)[None, :]
+    tl.store(pre_ptr + row * n + ar_n, pre)
+    tl.store(post_ptr + row * n + ar_n, post)
+    tl.store(R_ptr + row * (n * n) + rr, A)
+
+    # aggregate + RMSNorm on the whole row (same rounding as _pre_fwd / torch's rms_norm)
+    offs_c = tl.arange(0, BLOCK_C)
+    mc = offs_c < C
+    X = tl.load(x_ptr + row * K + ar_n[:, None] * C + offs_c[None, :], mask=mc[None, :], other=0.0).to(tl.float32)
+    agg = tl.sum(X * pre[:, None], axis=0).to(u_ptr.dtype.element_ty).to(tl.float32)
+    s = tl.rsqrt(tl.sum(agg * agg, axis=0) / C + eps_norm)
+    tl.store(s_ptr + row, s)
+    w = tl.load(w_ptr + offs_c, mask=mc, other=0.0).to(tl.float32)
+    y = (agg * s).to(u_ptr.dtype.element_ty).to(tl.float32) * w
+    tl.store(u_ptr + row * C + offs_c, y.to(u_ptr.dtype.element_ty), mask=mc)
+
+
+# Smallest slice of C per _post_proj program. With few tokens a program per (token block, slice)
+# keeps the GPU busy and each program runs only 1-2 loop steps (ypeng12: at M = 1 a 256-channel
+# slice cost ~4 us of serial phi loads; 64 channels removes most of it).
+MIN_C_PER_SPLIT = 64
+SPLIT_ROWS = 32
+
+
+def _split_for(M, C, device):
+    want = triton.cdiv(2 * num_sms(device), triton.cdiv(M, SPLIT_ROWS))
+    split = max(1, min(want, C // MIN_C_PER_SPLIT))
+    c_per = triton.cdiv(triton.cdiv(C, split), 64) * 64
+    return triton.cdiv(C, c_per), c_per
+
+
+def mhc_post_proj(f2, x3, post, R, phis):
+    """forward v2, first half. f2 (M, C) sublayer output or None (no combine: projection of x3 only),
+    x3 (M, n, C), post (M, n), R (M, n, n), phis = phi_split(phi_next) or None (no projection).
+    Returns x' (M, n, C) (x3 itself without combine) and the partials (H_part (S, M, NP), sq_part (S, M))
+    or None."""
+    M, n, C = x3.shape
+    K, NP = n * C, padded_mix_count(n)
+    has_combine, has_proj = f2 is not None, phis is not None
+    assert has_combine or has_proj
+    split, c_per = _split_for(M, C, x3.device) if has_proj else (1, C)
+    out = torch.empty_like(x3) if has_combine else x3
+    Hp = torch.empty(split, M, NP, device=x3.device, dtype=torch.float32) if has_proj else None
+    sqp = torch.empty(split, M, device=x3.device, dtype=torch.float32) if has_proj else None
+    d = x3
+    grid = lambda m: (triton.cdiv(M, m["BM"]), split)
+    _gen.KERNELS[n][grid](f2 if has_combine else d, x3, post if has_combine else d, R if has_combine else d,
+                          out, phis if has_proj else d, Hp if has_proj else d, sqp if has_proj else d,
+                          M, C, K, c_per, split, NP=NP, HAS_COMBINE=has_combine, HAS_PROJ=has_proj)
+    return out, ((Hp, sqp) if has_proj else None)
+
+
+def mhc_pre_part(x3, part, alpha, beta, w, iters, eps_rms, eps_norm):
+    """forward v2, second half: partials -> u (M, C) and the tensors the backward needs:
+    H (M, NP), sq (M,), pre (M, n), post (M, n), R (M, n, n), s (M,)."""
+    M, n, C = x3.shape
+    NP = padded_mix_count(n)
+    Hp, sqp = part
+    dev = x3.device
+    u = torch.empty(M, C, device=dev, dtype=x3.dtype)
+    H = torch.empty(M, NP, device=dev, dtype=torch.float32)
+    sq = torch.empty(M, device=dev, dtype=torch.float32)
+    pre = torch.empty(M, n, device=dev, dtype=torch.float32)
+    post = torch.empty_like(pre)
+    R = torch.empty(M, n, n, device=dev, dtype=torch.float32)
+    s = torch.empty(M, device=dev, dtype=torch.float32)
+    BLOCK_C = triton.next_power_of_2(C)
+    assert n * BLOCK_C <= 32768, "row does not fit in one program"
+    _pre_part_kernel[(M,)](x3, Hp, sqp, alpha, beta, w, u, H, sq, pre, post, R, s,
+                           M, C, n * C, Hp.shape[0], eps_rms, eps_norm, n=n, NP=NP, ITERS=iters,
+                           BLOCK_S=max(2, triton.next_power_of_2(Hp.shape[0])), BLOCK_C=BLOCK_C,
+                           num_warps=min(16, max(4, n * BLOCK_C // 1024)))
+    return u, H, sq, pre, post, R, s

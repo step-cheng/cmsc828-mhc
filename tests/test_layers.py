@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from layers import IMPLEMENTATIONS, LayerConfig, build_stack, from_layout, make_canonical_layer, to_layout  # noqa: E402
 from layers.common import phi_from_te  # noqa: E402
 
-REFERENCE = {"nvidiaref": "nvidiaref", "triton": "nvidiaref", "triton_fused": "nvidiaref",
+REFERENCE = {"nvidiaref": "nvidiaref", "triton": "nvidiaref", "triton_fused": "nvidiaref", "triton_fused_v1": "nvidiaref",
              "tilelangref": "tilelangref", "tilelang": "tilelangref", "manual": "tilelangref"}
 
 

@@ -21,7 +21,12 @@ def main():
     x = torch.randn(2, 128, cfg.n_channels, cfg.hidden_dim, device="cuda", dtype=torch.bfloat16)
     failed = []
     for name in IMPLEMENTATIONS:
-        if get_layer_class(name).supports_n not in (None,) and 4 not in get_layer_class(name).supports_n:
+        try:
+            cls = get_layer_class(name)
+        except Exception as e:  # backend not installed (as in tests/test_layers.py)
+            print(f"[skip] {name}: {type(e).__name__}: {e}")
+            continue
+        if cls.supports_n not in (None,) and 4 not in cls.supports_n:
             continue
         stack = build_stack(name, cfg, canons)
         xin = to_layout(x, stack.layout).requires_grad_(True)
