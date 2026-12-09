@@ -36,14 +36,22 @@ https://huggingface.co/spaces/Ypeng12/mhc-kernel-fusion
 - **n = 2, 4, 8**: `scripts/gen_post_proj.py` generates one combine + projection kernel per n into `layers/kernels/mhc_post_proj_gen.py`. Re-run the script after editing it; do not edit the generated file.
 - **Old forward**: still available as `triton_fused_v1`, for comparison.
 
-**Status (H100).**
+**Status (H100), measured before the latest kernel change.**
 - Output and every gradient match the fp32 reference for n = 2, 4, 8.
 - Faster than `triton_fused_v1`:
   - at small and medium token counts, up to 30× at n = 8;
   - at n = 2 and n = 4 on every size tested.
-- Known slow spots, being fixed:
-  - n = 4 is 1–11% slower than the original n = 4-only ypeng12 kernels;
-  - n = 8 with ≥ 8192 tokens is 1.4–1.7× slower than `triton_fused_v1`.
+- Known slow spots:
+  - n = 4 was 1–11% slower than the original n = 4-only ypeng12 kernels;
+  - n = 8 with ≥ 8192 tokens was 1.4–1.7× slower than `triton_fused_v1`.
+
+**Latest change, not yet run on a GPU.** The combine + projection kernel now does what the ypeng12 kernel does:
+- it joins the n streams into one tile and does one matrix multiply per step, instead of one per stream;
+- it uses the same autotune space (at n = 4, exactly the same).
+
+At n = 8 it computes the 80 mix columns as 64 + 16 instead of padding to 128.
+
+As a safety net, the layer uses the old 3-kernel forward for n = 8 above 4096 tokens (`V2_MAX_TOKENS` in `mhc_fused_triton.py`). Re-measure with `scripts/bench_forward_v2.py`; remove that entry if v2 is now faster there.
 
 ```bash
 # correctness: output + every gradient vs the fp32 reference

@@ -523,8 +523,8 @@ def mhc_pre_bwd(x3, go3, f2, gu2, w, phi, alpha, beta, H, sq, pre, R, s, iters, 
 #               layers/kernels/mhc_post_proj_gen.py, scripts/gen_post_proj.py)
 #               x' = post * f + R^T x  AND  the next block's projection partials (x' phi^T, sum x'^2)
 #               in the same pass, while x' is still in registers. phi is split into bf16 hi + lo ONCE
-#               per weight version (phi_split, cached), laid out (2, K, NP) so a tile is a plain
-#               (n*BC, NP) MMA operand; no per-tile split, no fp32 copy. Writes partial sums over a
+#               per weight version (phi_split, cached), laid out (2, K, NP) with stream-interleaved
+#               rows, so a step is one (rows, n*BC) x (n*BC, cols) MMA; no per-tile split, no fp32 copy. Writes partial sums over a
 #               slice of C: with few tokens C is split across programs (SPLIT > 1) to fill the GPU.
 #               Without a combine (first block) it is the projection alone.
 #   _pre_part   reduces the partials, writes H / sum x^2 (for the backward), then mix scaling +
@@ -538,8 +538,9 @@ _PHI_SPLIT = {}  # id(phi) -> (weakref to phi, (version, dtype), split); see phi
 
 
 def phi_split(phi, n, dtype=torch.bfloat16):
-    """phi (N, K) fp32 -> (2, K, NP) [hi, lo] in dtype, hi + lo == phi to ~2^-16 relative, columns
-    padded to NP. Cached per weight tensor (pass the Parameter itself, not a fresh .detach()): an
+    """phi (N, K = n*C) fp32 -> (2, K, NP) [hi, lo] in dtype, hi + lo == phi to ~2^-16 relative, columns
+    padded to NP (zeros). Rows are stream-interleaved: row c*n + j holds phi[:, j*C + c], the column
+    order of the (rows, n*BC) MMA tile the post_proj kernels build, so a step's rows are contiguous. Cached per weight tensor (pass the Parameter itself, not a fresh .detach()): an
     optimizer step updates phi in place, bumps its version and triggers one recompute; the entry is
     dropped when the tensor is freed. Keyed by id + weakref identity check, not by address (a freed
     weight's address is reused by the next allocation)."""
@@ -551,7 +552,7 @@ def phi_split(phi, n, dtype=torch.bfloat16):
     NP = padded_mix_count(n)
     with torch.no_grad():
         p = torch.zeros(K, NP, device=phi.device, dtype=torch.float32)
-        p[:, :N] = phi.float().T
+        p[:, :N] = phi.float().view(N, n, K // n).permute(2, 1, 0).reshape(K, N)
         hi = p.to(dtype)
         lo = (p - hi.float()).to(dtype)
         out = torch.stack([hi, lo]).contiguous()
@@ -616,6 +617,17 @@ def _pre_part_kernel(x_ptr, Hp_ptr, sqp_ptr, alpha_ptr, beta_ptr, w_ptr,
 # slice cost ~4 us of serial phi loads; 64 channels removes most of it).
 MIN_C_PER_SPLIT = 64
 SPLIT_ROWS = 32
+
+# Token counts above which the layer uses the 3-kernel forward (v1) instead of v2, per n. Measured
+# before the interleaved-MMA rewrite of post_proj (H100): at n = 8 v2 was 2.5-32x faster up to 1024
+# tokens and 1.4-1.7x slower from 8192. Re-measure with scripts/bench_forward_v2.py and drop the entry
+# if v2 now wins (the kernel benchmarks call v2 directly, so they are not affected by this table).
+V2_MAX_TOKENS = {8: 4096}
+
+
+def use_v2(n, M):
+    lim = V2_MAX_TOKENS.get(n)
+    return lim is None or M <= lim
 
 
 def _split_for(M, C, device):
