@@ -36,7 +36,7 @@ input, each in its native layout: TE uses (B, T, C, n), the others (B, T, n, C).
 Correctness (`tests/test_layers.py`, `scripts/test_all.sh`): output and **every** gradient (input,
 φ/α/β in canonical form, norm weights, attention / MLP weights) of each bf16 layer are compared with
 an fp32 reference of the same convention. Limits: relative L2 error < 3e-2, or < 5e-2 for the scalar
-α gradients. Cases: n ∈ {2, 4, 8}, 1–3 stacked layers, M not a multiple of the block size, C ∈ {128, 256, 512}.
+α gradients. Cases: n = 4, 1–3 stacked layers, M not a multiple of the block size, C ∈ {128, 256, 512}.
 
 ## 3. What the fused layer changes
 
@@ -54,8 +54,13 @@ Profiling TE's layer shows three sources:
   reads it back. Each block's grad_x is assembled from three partial gradients.
 
 `layers/triton_fused.py` with `layers/kernels/mhc_fused_triton.py` implements the same math and
-conventions as TE (log-space Sinkhorn with 20 iterations, post = 2σ, ε_RMS = fp32 eps). Unlike TE's
-kernels, it works for any n ≤ 8. Per mHC block:
+conventions as TE (log-space Sinkhorn with 20 iterations, post = 2σ, ε_RMS = fp32 eps). Like TE's and
+TileKernels' kernels, it is used for n = 4 streams only (the project's scope). Per mHC block:
+
+> **Note.** This section and §4–§5 describe the first fused version, whose forward is 3 kernels per
+> block (`_proj` → `_pre_fwd` → `_post_fwd`); it is kept as `triton_fused_v1`. The default
+> `triton_fused` now uses the 2-kernel forward from the ypeng12 branch (combine + next projection in
+> one kernel); the backward is the one described here. See `README.md`.
 
 | | TE kernels | fused |
 |---|---|---|
@@ -106,10 +111,8 @@ backward was freed only at the next garbage collection. Forward-only timing was 
 only f's values. `tests/test_no_cycles.py` now checks that every implementation frees a dropped
 forward immediately.
 
-Limits: n ≤ 8 (at n = 16 the 288-row projection tile does not fit in shared memory). C must be a
-multiple of every kernel's column tile (up to 2048/n). Powers of two always satisfy this; tested range
-128–4096. At n = 8 the projection reaches only
-~660 GB/s, because the 80 mixes pad to 128 MMA rows; a cuBLAS path would likely do better there.
+Limits: n = 4 only. C must be a multiple of every kernel's column tile (up to 512). Powers of two
+always satisfy this; tested range 128–4096.
 
 ## 4. Results
 
@@ -144,8 +147,6 @@ layers, so this overhead is exactly the cost of mHC.
 | C | 512 | 9.84 | 3.11 | 3.02 | 1.10 | 0.36 |
 | | 2048 | 15.40 | 1.90 | 1.65 | 1.19 | 0.72 |
 | | 4096 | 29.74 | 3.57 | 3.16 | 2.43 | 0.77 |
-| n | 2 | 8.38 | n/a | n/a | 0.25 | 0.03 (vs manual) |
-| | 8 | 15.96 | n/a | n/a | 4.02 | 0.25 (vs manual) |
 | L | 5 | 45.96 | 7.80 | 7.58 | 3.34 | 0.44 |
 
 **Total fwd+bwd speed-up of the fused layer over the TE-kernel layer**
@@ -156,8 +157,7 @@ layers, so this overhead is exactly the cost of mHC.
 
 **Peak memory (fwd+bwd).** The fused layer uses 0.88–0.93× the TE/TK kernel layers' peak at every
 size. Its saved activations are fewer: one bf16 tensor per stream plus per-token scalars, with no
-fp32 copies and no Sinkhorn iterates. At n=8 the peak is 791 MB, against 3071 MB for `manual` and
-6265 MB for `tilelangref`.
+fp32 copies and no Sinkhorn iterates.
 
 **Forward and backward separately.** Where the GPU, not Python, is the bottleneck (B·T ≥ 16k
 tokens at C=1024), the fused **forward** is only as fast as TE's (B=16: 3.42 vs 3.36 ms). Its three kernels
@@ -177,12 +177,8 @@ and the fused layer's mHC overhead is 0.59–0.70× TE's and 0.66–0.80× TK's.
 the backward.
 
 **Claim 3: does the fusion speed-up grow with residual-stream width?** It depends on which width.
-* **n (number of streams).** TE and TK kernels run only at n=4, so the comparison at other n is
-  against the PyTorch layers. There the fused layer's advantage grows with n: mHC overhead is
-  34× smaller than `manual` at n=2 and 4× smaller at n=8. The fused overhead itself grows quickly
-  with n (0.25 → 0.67 → 4.02 ms). Residual traffic scales with n, but the projection and Sinkhorn
-  work scale with n² (80 mixes at n=8, padded to 128 MMA rows), and the n=8 projection reaches only
-  ~660 GB/s.
+* **n (number of streams).** Out of scope: the project fixes n = 4, the only value TE's and
+  TileKernels' mHC kernels support.
 * **C (hidden size).** The *relative* fwd+bwd speed-up **shrinks** as C grows (1.95× → 1.05× from
   C=512 to 4096). Attention and MLP costs grow as C², and mHC costs grow as n·C. The fused layer's
   share of the mHC overhead does not shrink: 0.72–0.77× of TK at C ≥ 2048.
@@ -206,7 +202,7 @@ the backward.
 
 ```bash
 scripts/gpu.sh scripts/test_all.sh                                   # correctness
-scripts/gpu.sh python bench_layers.py --sweep batch seq hidden n layers --kernels --out results/h200.jsonl
+scripts/gpu.sh python bench_layers.py --sweep batch seq hidden layers --kernels --out results/h200.jsonl
 python scripts/report.py results/h200.jsonl                          # tables
 scripts/gpu.sh python scripts/profile_layer.py --impls triton triton_fused   # per-kernel times
 scripts/gpu.sh python scripts/tune_fused_kernels.py                  # kernel block-size search

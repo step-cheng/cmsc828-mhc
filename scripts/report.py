@@ -10,7 +10,7 @@ import argparse
 import json
 from collections import defaultdict
 
-ORDER = ["no_mhc", "manual", "nvidiaref", "tilelangref", "triton", "tilelang", "triton_fused"]
+ORDER = ["no_mhc", "manual", "nvidiaref", "tilelangref", "triton", "tilelang", "triton_fused_v1", "triton_fused"]
 FACTORS = [("B", "batch"), ("T", "seq len"), ("C", "hidden"), ("n", "streams n"), ("L", "layers")]
 
 

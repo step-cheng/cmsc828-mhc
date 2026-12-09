@@ -21,8 +21,6 @@ computes the next block's projection (as partial sums over slices of C) in the s
 (K.mhc_post_proj), and _PreFn reduces them inside the mix / Sinkhorn / aggregate / norm kernel
 (K.mhc_pre_part). It hands the backward the same tensors, so the backward is unchanged.
 mHCDecoderLayerTritonFusedV1 keeps the 3-kernel forward (K.mhc_proj / mhc_pre_fwd / mhc_post_fwd).
-The v2 layer also falls back to the 3-kernel forward where that was measured faster (K.V2_MAX_TOKENS:
-n = 8 above 4096 tokens); both blocks of a hand-off see the same (n, tokens), so they agree.
 
 Blocks hand intermediate results to each other through a `_Link` (one per mHC block). The hand-off
 is checked by tensor pointer: if the tensor that arrives is not the one the producing kernel wrote
@@ -60,7 +58,6 @@ class _PreFn(torch.autograd.Function):
         B, T, n, C = x.shape
         x3 = x.view(B * T, n, C)
         fresh = link.H_src == x.data_ptr()
-        v2 = v2 and K.use_v2(n, B * T)  # same choice as the _PostFn that produced link's hand-off
         if v2:
             part = link.part if (link.part is not None and fresh) else \
                 K.mhc_post_proj(None, x3, None, None, K.phi_split(phi, n))[1]
@@ -99,7 +96,6 @@ class _PostFn(torch.autograd.Function):
     def forward(ctx, f, x, link, next_link, phi_next, v2):
         B, T, n, C = x.shape
         M = B * T
-        v2 = v2 and K.use_v2(n, M)  # per (n, tokens): see K.V2_MAX_TOKENS
         if v2:
             phis = K.phi_split(phi_next, n) if phi_next is not None else None
             out, part = K.mhc_post_proj(f.reshape(M, C), x.view(M, n, C), link.post, link.R, phis)
@@ -133,7 +129,7 @@ class _PostFn(torch.autograd.Function):
 class mHCDecoderLayerTritonFused(SharedSublayers):
     layout = "BTnC"
     v2_forward = True  # 2-kernel forward (combine + next projection fused); False: the 3-kernel one
-    supports_n = (2, 4, 8)  # n = 16: the 288-mix projection tile does not fit in shared memory
+    supports_n = (4,)  # the project's scope (TE's and TileKernels' mHC kernels are n = 4 only too)
 
     def __init__(self, cfg: LayerConfig):
         super().__init__(cfg)

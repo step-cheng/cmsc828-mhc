@@ -28,7 +28,7 @@ from layers.kernels import mhc_post_proj_gen as G  # noqa: E402
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--n", type=int, nargs="+", default=[2, 4, 8])
+    p.add_argument("--n", type=int, nargs="+", default=[4])
     p.add_argument("--hidden", type=int, nargs="+", default=[1024, 4096])
     p.add_argument("--tokens", type=int, nargs="+", default=[1024, 8192, 16384])
     p.add_argument("--ypeng12-dir", default=None)

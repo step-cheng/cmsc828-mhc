@@ -1,6 +1,8 @@
 """
-Fused Triton kernels for an mHC decoder layer (TransformerEngine's mHC conventions, any n that is a
-power of two up to 8). Residual stream x: (M, n, C) bf16, M = B*T tokens, K = n*C, N = 2n + n*n mixes.
+Fused Triton kernels for an mHC decoder layer (TransformerEngine's mHC conventions, n = 4 streams, the
+same as TE's and TileKernels' mHC kernels; n is kept as a compile-time parameter in the kernel code, but
+only n = 4 is supported and tested). Residual stream x: (M, n, C) bf16, M = B*T tokens, K = n*C,
+N = 2n + n*n mixes.
 
 Per mHC block   x -> u = RMSNorm(sum_i pre_i x_i) -> f = sublayer(u) -> x' = post*f + R^T x
 the forward needs 3 kernels instead of TE's 6 (projection, scale, sinkhorn, aggregate, RMSNorm,
@@ -517,9 +519,9 @@ def mhc_pre_bwd(x3, go3, f2, gu2, w, phi, alpha, beta, H, sq, pre, R, s, iters, 
 
 
 # ----------------------------------------------------------------------------------------------
-# forward v2 (from the ypeng12 branch, generalised to n = 2, 4, 8): 2 kernels per mHC block
+# forward v2 (from the ypeng12 branch, in this layer's (M, n, C) layout): 2 kernels per mHC block
 #
-#   _post_proj  (one kernel per n, generated with the streams unrolled into 2-D tiles:
+#   _post_proj  (generated with the n = 4 streams unrolled into 2-D tiles:
 #               layers/kernels/mhc_post_proj_gen.py, scripts/gen_post_proj.py)
 #               x' = post * f + R^T x  AND  the next block's projection partials (x' phi^T, sum x'^2)
 #               in the same pass, while x' is still in registers. phi is split into bf16 hi + lo ONCE
@@ -617,18 +619,6 @@ def _pre_part_kernel(x_ptr, Hp_ptr, sqp_ptr, alpha_ptr, beta_ptr, w_ptr,
 # slice cost ~4 us of serial phi loads; 64 channels removes most of it).
 MIN_C_PER_SPLIT = 64
 SPLIT_ROWS = 32
-
-# Token counts above which the layer uses the 3-kernel forward (v1) instead of v2, per n. Measured
-# before the interleaved-MMA rewrite of post_proj (H100): at n = 8 v2 was 2.5-32x faster up to 1024
-# tokens and 1.4-1.7x slower from 8192. Re-measure with scripts/bench_forward_v2.py and drop the entry
-# if v2 now wins (the kernel benchmarks call v2 directly, so they are not affected by this table).
-V2_MAX_TOKENS = {8: 4096}
-
-
-def use_v2(n, M):
-    lim = V2_MAX_TOKENS.get(n)
-    return lim is None or M <= lim
-
 
 def _split_for(M, C, device):
     want = triton.cdiv(2 * num_sms(device), triton.cdiv(M, SPLIT_ROWS))

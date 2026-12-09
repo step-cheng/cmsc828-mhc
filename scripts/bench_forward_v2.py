@@ -3,9 +3,9 @@ Forward of one mHC block boundary, kernels only:  x' = post * f + R^T x,  then t
 H = x' phi^T, sum(x'^2), mix scaling, Sinkhorn, aggregate and the sublayer RMSNorm -> u.
 
   v1      : mhc_post_fwd (combine) + mhc_proj (projection) + mhc_pre_fwd    3 kernels (Stephen)
-  v2      : mhc_post_proj (combine + projection partials) + mhc_pre_part    2 kernels (ypeng12, any n)
+  v2      : mhc_post_proj (combine + projection partials) + mhc_pre_part    2 kernels (ypeng12 design)
   ypeng12 : the original n = 4 only kernels of the ypeng12 branch (fused_mhc.py, TE layout (M, C, 4)),
-            to check that generalising v2 to n = 2, 4, 8 costs nothing at n = 4 (--ypeng12-dir)
+            to check that v2 in this layer's (M, n, C) layout is as fast as the original (--ypeng12-dir)
 
 v2 is checked against v1 on every shape (x', u, H, sum x^2, pre, post, R, s). Times are medians in us:
 eager (triton.testing.do_bench, as bench_layers.py) and CUDA graph (do_bench_cudagraph, no launch cost).
@@ -79,7 +79,7 @@ def check(a, b, n):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--n", type=int, nargs="+", default=[2, 4, 8])
+    p.add_argument("--n", type=int, nargs="+", default=[4])
     p.add_argument("--hidden", type=int, nargs="+", default=[1024, 4096])
     p.add_argument("--tokens", type=int, nargs="+", default=[1, 8, 64, 1024, 8192, 16384])
     p.add_argument("--ypeng12-dir", default=None)

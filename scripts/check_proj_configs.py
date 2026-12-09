@@ -16,7 +16,7 @@ from layers.kernels import mhc_fused_triton as K  # noqa: E402
 def main():
     dev = "cuda"
     M = 8192
-    ns = [int(a) for a in sys.argv[1:]] or [2, 4, 8, 16]
+    ns = [int(a) for a in sys.argv[1:]] or [4]
     for n, C in itertools.product(ns, (128, 256, 1024, 4096)):
         if n * C > 32768:
             continue
