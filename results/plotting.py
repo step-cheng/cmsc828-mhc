@@ -17,12 +17,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 # fixed order and color per implementation, so each one looks the same in every figure
-# (TileKernels is dashed: its lines often lie on TE's, e.g. identical peak memory)
 IMPLS = [("no_mhc", "no mHC", "#8a8a8a", "o", "-"),
-         ("manual", "manual (PyTorch)", "#f47230", "s", "-"),
-         ("triton", "triton (TE)", "#257de0", "^", "-"),
-         ("tilelang", "tilelang (TileKernels)", "#00b894", "D", "--"),
-         ("triton_fused", "triton_fused (ours)", "#6a4ce2", "v", "-")]
+         ("manual", "manual PyTorch", "#f47230", "s", "-"),
+         ("triton", "unfused (TE)", "#257de0", "^", "-"),
+         ("triton_fused", "fused (ours)", "#6a4ce2", "v", "-")]
 SWEEPS = [("batch", "B", "batch size B", True),
           ("seq", "T", "sequence length T (tokens)", True),
           ("hidden", "C", "hidden size C", False),
