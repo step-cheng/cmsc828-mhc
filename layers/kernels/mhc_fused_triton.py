@@ -28,6 +28,8 @@ and the backward needs 2 kernels + 1 cuBLAS GEMM instead of ~10 kernels plus aut
   d phi = g_H^T x  cuBLAS (bf16 in, fp32 out); faster than accumulating it inside _pre_bwd_dx.
   _post_bwd_gf     g_f = sum_j post_j g_out_j, only for the last block (no next block to fuse into).
 """
+import json
+import os
 import weakref
 
 import torch
@@ -417,8 +419,29 @@ DEFAULTS = {
 }
 
 
+def _load_tuned():
+    """Optional per-GPU overrides of DEFAULTS: MHC_TUNED_CONFIGS=<json written by
+    scripts/tune_fused_kernels.py --json>. Only entries with use_best=true override; their column tile
+    is stored as elements per token row ("elems" = n * BC) and re-derived for each C with _block_c."""
+    path = os.environ.get("MHC_TUNED_CONFIGS")
+    if not path:
+        return {}
+    with open(path) as f:
+        kernels = json.load(f)["kernels"]
+    return {k: v["config"] for k, v in kernels.items() if v.get("use_best")}
+
+
+TUNED = _load_tuned()
+
+
 def _cfg(name, n, C, cfg):
     out = DEFAULTS[name](n, C)
+    t = TUNED.get(name)
+    if t is not None:
+        t = dict(t)
+        if "elems" in t:
+            t["BC"] = _block_c(C, n, t.pop("elems"))
+        out.update(t)
     out.update(cfg or {})
     return out
 
