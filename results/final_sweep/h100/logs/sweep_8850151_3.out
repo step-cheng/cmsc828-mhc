@@ -1,0 +1,50 @@
+# 2026-12-10T12:19:53-05:00 job 8850151 task 3 (layers) on cml33.umiacs.umd.edu
+# {"gpu": "NVIDIA H100 80GB HBM3", "torch": "2.13.0+cu130", "triton": "3.7.1", "args": {"impls": ["no_mhc", "manual", "triton", "tilelang", "triton_fused"], "base": [4, 4096, 4096, 4, 1], "sweep": ["layers"], "head_dim": 128, "ffn_mult": 4, "warmup": 25, "rep": 200, "kernels": true, "out": "results/final_sweep/h100/sweep_layers.jsonl", "values": ["batch=1,2,4,8,16", "seq=1024,2048,4096,16384", "hidden=1024,2560,4096,5120,7168", "layers=1,4,8"], "resume": true}, "sweeps": {"batch": ["B", [1, 2, 4, 8, 16]], "seq": ["T", [1024, 2048, 4096, 16384]], "hidden": ["C", [1024, 2560, 4096, 5120, 7168]], "layers": ["L", [1, 4, 8]]}, "tuned_configs": "results/final_sweep/h100/tune_bwd.json", "tuned": {}, "slurm_job": "8850151", "resumed_rows": 0}
+/fs/nexus-scratch/scheng03/miniconda3/envs/mhc/lib/python3.12/site-packages/torch/autograd/graph.py:979: UserWarning: Attempting to run cuBLAS, but there was no current CUDA context! Attempting to set the primary context... (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/cuda/CublasHandlePool.cpp:408.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+USDT:2026-12-10 12:20:01 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:20:01 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 1, "impl": "no_mhc", "first_call_s": 0.91, "fwd_ms": 15.383071899414062, "fwdbwd_ms": 50.829776763916016, "bwd_ms": 35.44670486450195, "act_mb": 2946.1259765625, "peak_mb": 4226.1259765625, "kernels": 55, "wall_s": 3.8}
+USDT:2026-12-10 12:20:04 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:20:04 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 1, "impl": "manual", "first_call_s": 0.21, "fwd_ms": 38.98579025268555, "fwdbwd_ms": 110.04150390625, "bwd_ms": 71.05571365356445, "act_mb": 10092.2509765625, "peak_mb": 13420.2509765625, "kernels": 923, "wall_s": 3.1}
+USDT:2026-12-10 12:20:20 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:20:20 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 1, "impl": "triton", "first_call_s": 10.2, "fwd_ms": 16.71457576751709, "fwdbwd_ms": 63.44822311401367, "bwd_ms": 46.73364734649658, "act_mb": 3855.2509765625, "peak_mb": 5904.2509765625, "kernels": 125, "wall_s": 16.1}
+USDT:2026-12-10 12:20:27 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:20:27 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 1, "impl": "tilelang", "first_call_s": 0.37, "fwd_ms": 17.003472328186035, "fwdbwd_ms": 63.033119201660156, "bwd_ms": 46.02964687347412, "act_mb": 3853.2509765625, "peak_mb": 5901.5009765625, "kernels": 111, "wall_s": 6.4}
+USDT:2026-12-10 12:20:47 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:20:47 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 1, "impl": "triton_fused", "first_call_s": 17.86, "fwd_ms": 16.95537567138672, "fwdbwd_ms": 61.24220657348633, "bwd_ms": 44.28683090209961, "act_mb": 3593.2509765625, "peak_mb": 5257.2509765625, "kernels": 75, "wall_s": 20.0}
+USDT:2026-12-10 12:20:58 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:20:59 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 4, "impl": "no_mhc", "first_call_s": 0.18, "fwd_ms": 60.907936096191406, "fwdbwd_ms": 196.35360717773438, "bwd_ms": 135.44567108154297, "act_mb": 12169.00390625, "peak_mb": 13449.00390625, "kernels": 217, "wall_s": 7.4}
+USDT:2026-12-10 12:21:09 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:21:09 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 4, "impl": "manual", "first_call_s": 0.44, "fwd_ms": 156.47494506835938, "fwdbwd_ms": 436.63641357421875, "bwd_ms": 280.1614685058594, "act_mb": 41905.50390625, "peak_mb": 45233.50390625, "kernels": 3689, "wall_s": 11.2}
+USDT:2026-12-10 12:21:17 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:21:18 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 4, "impl": "triton", "first_call_s": 0.22, "fwd_ms": 67.35939025878906, "fwdbwd_ms": 231.70265197753906, "bwd_ms": 164.34326171875, "act_mb": 16957.00390625, "peak_mb": 19006.00390625, "kernels": 497, "wall_s": 7.9}
+USDT:2026-12-10 12:21:25 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:21:25 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 4, "impl": "tilelang", "first_call_s": 0.22, "fwd_ms": 69.76777648925781, "fwdbwd_ms": 227.45773315429688, "bwd_ms": 157.68995666503906, "act_mb": 16949.00390625, "peak_mb": 18997.25390625, "kernels": 441, "wall_s": 7.8}
+USDT:2026-12-10 12:21:33 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:21:33 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 4, "impl": "triton_fused", "first_call_s": 0.21, "fwd_ms": 66.2429428100586, "fwdbwd_ms": 213.37945556640625, "bwd_ms": 147.13651275634766, "act_mb": 15909.00390625, "peak_mb": 17573.00390625, "kernels": 291, "wall_s": 7.7}
+USDT:2026-12-10 12:21:56 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:21:56 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 8, "impl": "no_mhc", "first_call_s": 0.38, "fwd_ms": 123.85731506347656, "fwdbwd_ms": 392.12493896484375, "bwd_ms": 268.2676239013672, "act_mb": 24465.0078125, "peak_mb": 25745.0078125, "kernels": 433, "wall_s": 14.8}
+[W1210 12:22:05.261251654 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1073741824 bytes (free: 587202560, total: 85031190528).
+[W1210 12:22:05.261416366 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1073741824 bytes (free: 587202560, total: 85031190528).
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 8, "impl": "manual", "error": "OOM", "wall_s": 9.1}
+USDT:2026-12-10 12:22:20 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:22:21 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 8, "impl": "triton", "first_call_s": 0.46, "fwd_ms": 133.87379455566406, "fwdbwd_ms": 467.8951721191406, "bwd_ms": 334.02137756347656, "act_mb": 34426.0078125, "peak_mb": 36475.0078125, "kernels": 993, "wall_s": 15.5}
+USDT:2026-12-10 12:22:36 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:22:36 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 8, "impl": "tilelang", "first_call_s": 0.45, "fwd_ms": 135.68765258789062, "fwdbwd_ms": 469.4163818359375, "bwd_ms": 333.7287292480469, "act_mb": 34412.0078125, "peak_mb": 36460.2578125, "kernels": 881, "wall_s": 15.4}
+USDT:2026-12-10 12:22:51 2666052:2666052 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-12-10 12:22:51 2666052:2666052 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{"B": 4, "T": 4096, "C": 4096, "n": 4, "L": 8, "impl": "triton_fused", "first_call_s": 0.42, "fwd_ms": 131.4418182373047, "fwdbwd_ms": 439.69720458984375, "bwd_ms": 308.25538635253906, "act_mb": 32330.0078125, "peak_mb": 33994.0078125, "kernels": 579, "wall_s": 15.1}
+# 2026-12-10T12:22:53-05:00 done

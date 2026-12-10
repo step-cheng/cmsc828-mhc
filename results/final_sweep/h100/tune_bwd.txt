@@ -1,0 +1,27 @@
+# NVIDIA H100 80GB HBM3  M=16384 n=4 C=4096  x=512 MB  hidden=128 MB
+
+== post_bwd_gf: default 246.6 us (2721 GB/s)
+     243.8 us    2752 GB/s  {'BM': 32, 'BC': 64, 'num_warps': 4}
+     243.9 us    2752 GB/s  {'BM': 16, 'BC': 64, 'num_warps': 2}
+     246.1 us    2727 GB/s  {'BM': 4, 'BC': 64, 'num_warps': 2}
+     246.6 us    2722 GB/s  {'BM': 8, 'BC': 64, 'num_warps': 4}
+     246.6 us    2721 GB/s  {'BM': 8, 'BC': 64, 'num_warps': 2}
+  -> default config kept: {'BM': 8, 'num_warps': 4, 'elems': 256}  (tuning took 5 s)
+
+== pre_bwd_reduce: default 2279.4 us (1413 GB/s)
+    2252.1 us    1430 GB/s  {'BM': 2, 'BC': 256, 'num_warps': 2}
+    2293.6 us    1404 GB/s  {'BM': 2, 'BC': 128, 'num_warps': 2}
+    2324.2 us    1386 GB/s  {'BM': 4, 'BC': 64, 'num_warps': 4}
+    2332.3 us    1381 GB/s  {'BM': 2, 'BC': 256, 'num_warps': 4}
+    2334.3 us    1380 GB/s  {'BM': 2, 'BC': 64, 'num_warps': 2}
+  -> default config kept: {'BM': 4, 'num_warps': 2, 'elems': 128}  (tuning took 13 s)
+
+== pre_bwd_dx: default 2285.8 us (1409 GB/s)
+    2283.9 us    1410 GB/s  {'BM': 32, 'BC': 32, 'num_warps': 4}
+    2292.4 us    1405 GB/s  {'BM': 16, 'BC': 64, 'num_warps': 2}
+    2292.9 us    1405 GB/s  {'BM': 32, 'BC': 64, 'num_warps': 8}
+    2310.8 us    1394 GB/s  {'BM': 16, 'BC': 64, 'num_warps': 4}
+    2311.7 us    1393 GB/s  {'BM': 32, 'BC': 64, 'num_warps': 4}
+  -> default config kept: {'BM': 32, 'num_warps': 4, 'elems': 128}  (tuning took 6 s)
+
+# total tuning time 35 s

@@ -4,8 +4,8 @@ implementation.
 
     python results/plotting.py [results/final_sweep/h200]   -> <dir>/plot_<sweep>.png
 
-Reads <dir>/sweep_<sweep>.jsonl as written by bench_layers.py (rows with an "error", e.g. OOM, are left
-out of the lines). Needs only matplotlib.
+Reads <dir>/sweep_<sweep>.jsonl as written by bench_layers.py (rows with an "error" are left out of
+the lines; out-of-memory points are named in the legend). Needs only matplotlib.
 """
 import argparse
 import json
@@ -54,6 +54,9 @@ def plot_sweep(d, name, key, xlabel, log2):
         for impl, label, color, marker, ls in IMPLS:
             pts = sorted((r[key], r[metric]) for r in rows
                          if r["impl"] == impl and not r.get("error") and r.get(metric) is not None)
+            oom = sorted(r[key] for r in rows if r["impl"] == impl and r.get("error") == "OOM")
+            if oom:  # say why the line stops
+                label = f"{label} (out of memory at {key}={', '.join(map(str, oom))})"
             if pts:
                 ax.plot(*zip(*pts), color=color, marker=marker, markersize=6, linewidth=2, linestyle=ls, label=label)
         if log2:

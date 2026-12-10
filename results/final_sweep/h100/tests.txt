@@ -1,0 +1,44 @@
+# 2026-12-10T12:23:52-05:00 job 8850152 on cml33.umiacs.umd.edu
+== hidden 1024
+[ok] manual        vs tilelangref(fp32): y 2.97e-03  dx 4.51e-03  worst L0.post_attention_layernorm.weight 6.56e-03
+[ok] triton        vs nvidiaref(fp32): y 2.97e-03  dx 4.51e-03  worst L0.mlp.down.weight 6.46e-03
+[ok] tilelang      vs tilelangref(fp32): y 3.02e-03  dx 4.67e-03  worst L0.phi_attn 6.83e-03
+[ok] triton_fused  vs nvidiaref(fp32): y 3.01e-03  dx 3.39e-03  worst L0.post_attention_layernorm.weight 7.15e-03
+== hidden 2560
+[ok] manual        vs tilelangref(fp32): y 3.39e-03  dx 5.57e-03  worst L0.alpha_mlp 3.60e-02
+[ok] triton        vs nvidiaref(fp32): y 3.18e-03  dx 5.02e-03  worst L0.alpha_attn 8.83e-02
+[FAIL] tilelang      vs tilelangref(fp32): y 3.33e-03  dx 5.57e-03  worst L0.alpha_attn 1.21e-01
+         L0.alpha_attn                            1.21e-01
+         L0.alpha_mlp                             1.30e-02
+         L0.beta_attn                             1.06e-02
+         L0.phi_attn                              7.74e-03
+         L0.post_attention_layernorm.weight       6.85e-03
+         L0.mlp.down.weight                       6.72e-03
+         L0.self_attn.qkv.weight                  6.59e-03
+         L0.input_layernorm.weight                6.49e-03
+[ok] triton_fused  vs nvidiaref(fp32): y 3.21e-03  dx 3.91e-03  worst L0.alpha_attn 5.58e-02
+FAILED: ['tilelang']
+== hidden 4096
+[ok] manual        vs tilelangref(fp32): y 4.03e-03  dx 7.08e-03  worst L0.beta_attn 1.81e-02
+[ok] triton        vs nvidiaref(fp32): y 3.41e-03  dx 5.43e-03  worst L0.beta_attn 7.36e-03
+[ok] tilelang      vs tilelangref(fp32): y 3.64e-03  dx 6.46e-03  worst L0.beta_attn 1.34e-02
+[ok] triton_fused  vs nvidiaref(fp32): y 3.45e-03  dx 4.42e-03  worst L0.beta_attn 7.66e-03
+== hidden 5120
+[ok] manual        vs tilelangref(fp32): y 4.76e-03  dx 9.41e-03  worst L0.phi_mlp 1.43e-02
+[ok] triton        vs nvidiaref(fp32): y 3.48e-03  dx 5.58e-03  worst L0.post_attention_layernorm.weight 6.83e-03
+[ok] tilelang      vs tilelangref(fp32): y 3.73e-03  dx 7.02e-03  worst L0.beta_attn 2.17e-02
+[ok] triton_fused  vs nvidiaref(fp32): y 3.50e-03  dx 4.63e-03  worst L0.post_attention_layernorm.weight 7.31e-03
+== hidden 7168
+[ok] manual        vs tilelangref(fp32): y 6.84e-03  dx 1.33e-02  worst L0.phi_mlp 1.84e-02
+[ok] triton        vs nvidiaref(fp32): y 3.69e-03  dx 5.93e-03  worst L0.beta_attn 8.31e-03
+[ok] tilelang      vs tilelangref(fp32): y 4.09e-03  dx 8.32e-03  worst L0.phi_attn 1.13e-02
+[ok] triton_fused  vs nvidiaref(fp32): y 3.73e-03  dx 5.06e-03  worst L0.post_attention_layernorm.weight 7.50e-03
+[ok] manual        memory held after 5 dropped forwards: 0.0 MB
+[ok] nvidiaref     memory held after 5 dropped forwards: 0.0 MB
+[ok] tilelangref   memory held after 5 dropped forwards: 0.0 MB
+[ok] triton        memory held after 5 dropped forwards: 0.0 MB
+[ok] tilelang      memory held after 5 dropped forwards: 0.0 MB
+[ok] triton_fused  memory held after 5 dropped forwards: 0.0 MB
+[ok] triton_fused_v1 memory held after 5 dropped forwards: 0.0 MB
+NO CYCLES
+# 2026-12-10T12:28:32-05:00 done, status 1
