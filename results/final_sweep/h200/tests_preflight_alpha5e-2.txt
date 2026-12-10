@@ -1,0 +1,35 @@
+== hidden 1024
+[ok] manual        vs tilelangref(fp32): y 2.97e-03  dx 4.51e-03  worst L0.post_attention_layernorm.weight 6.57e-03
+[ok] triton        vs nvidiaref(fp32): y 2.97e-03  dx 4.51e-03  worst L0.mlp.down.weight 6.46e-03
+[ok] tilelang      vs tilelangref(fp32): y 3.02e-03  dx 4.67e-03  worst L0.phi_attn 6.83e-03
+[ok] triton_fused  vs nvidiaref(fp32): y 3.01e-03  dx 3.39e-03  worst L0.alpha_attn 1.55e-02
+== hidden 2560
+[ok] manual        vs tilelangref(fp32): y 3.39e-03  dx 5.57e-03  worst L0.alpha_mlp 3.60e-02
+[FAIL] triton        vs nvidiaref(fp32): y 3.18e-03  dx 5.02e-03  worst L0.alpha_attn 8.83e-02
+         L0.alpha_attn                            8.83e-02
+         L0.alpha_mlp                             1.18e-02
+         L0.beta_attn                             8.37e-03
+         L0.post_attention_layernorm.weight       6.73e-03
+         L0.mlp.down.weight                       6.61e-03
+         L0.self_attn.qkv.weight                  6.28e-03
+         L0.input_layernorm.weight                6.28e-03
+         L0.phi_attn                              5.95e-03
+[FAIL] tilelang      vs tilelangref(fp32): y 3.33e-03  dx 5.59e-03  worst L0.alpha_attn 1.12e-01
+         L0.alpha_attn                            1.12e-01
+         L0.beta_attn                             9.97e-03
+         L0.alpha_mlp                             8.04e-03
+         L0.phi_attn                              7.82e-03
+         L0.post_attention_layernorm.weight       6.86e-03
+         L0.mlp.down.weight                       6.72e-03
+         L0.self_attn.qkv.weight                  6.60e-03
+         L0.input_layernorm.weight                6.57e-03
+[FAIL] triton_fused  vs nvidiaref(fp32): y 3.21e-03  dx 3.91e-03  worst L0.alpha_attn 5.58e-02
+         L0.alpha_attn                            5.58e-02
+         L0.alpha_mlp                             8.86e-03
+         L0.mlp.down.weight                       7.05e-03
+         L0.post_attention_layernorm.weight       6.99e-03
+         L0.self_attn.qkv.weight                  6.36e-03
+         L0.input_layernorm.weight                6.23e-03
+         L0.phi_mlp                               5.46e-03
+         L0.phi_attn                              5.33e-03
+FAILED: ['triton', 'tilelang', 'triton_fused']

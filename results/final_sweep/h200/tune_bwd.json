@@ -1,0 +1,45 @@
+{
+ "gpu": "NVIDIA H200",
+ "M": 16384,
+ "n": 4,
+ "C": 4096,
+ "kernels": {
+  "post_bwd_gf": {
+   "default_us": 183.33,
+   "best_us": 179.74,
+   "use_best": false,
+   "config": {
+    "BM": 8,
+    "num_warps": 4,
+    "elems": 256
+   },
+   "configs_tried": 36,
+   "tuning_s": 2.9
+  },
+  "pre_bwd_reduce": {
+   "default_us": 2017.31,
+   "best_us": 2061.18,
+   "use_best": false,
+   "config": {
+    "BM": 4,
+    "num_warps": 2,
+    "elems": 128
+   },
+   "configs_tried": 45,
+   "tuning_s": 4.6
+  },
+  "pre_bwd_dx": {
+   "default_us": 2016.46,
+   "best_us": 2017.84,
+   "use_best": false,
+   "config": {
+    "BM": 32,
+    "num_warps": 4,
+    "elems": 128
+   },
+   "configs_tried": 27,
+   "tuning_s": 2.6
+  }
+ },
+ "tuning_s_total": 20.9
+}
