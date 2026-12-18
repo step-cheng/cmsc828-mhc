@@ -7,7 +7,7 @@ n = 4 streams. Two libraries ship fast GPU kernels for its operations: NVIDIA Tr
 Triton) and DeepSeek TileKernels (TK, TileLang). Timed on their own, these kernels are much faster than
 the same operations in plain PyTorch.
 
-A kernel that is fast in isolation is not necessarily fast inside a layer. Inside a decoder layer the
+A kernel that is optimized in isolation may not be fully optimized within a transformer layer. Inside a decoder layer the
 mHC operations run around every attention and MLP sub-layer, in both the forward and the backward
 pass. They also add work between the kernels: extra launches, residual tensors written by one
 kernel and read back by the next, and autograd glue such as gradient sums and dtype casts.
@@ -203,6 +203,44 @@ python scripts/bench_forward_parts.py     # each forward kernel separately
 # after editing scripts/gen_post_proj.py
 python scripts/gen_post_proj.py
 ```
+
+### Reproducing the final sweep
+
+The final sweep starts from the base config B=4, T=4096, C=4096, n=4, L=1 and varies one factor at
+a time: batch size, tokens, channels (hidden size) and layers. Results for H100-SXM and H200 are in
+`results/final_sweep/{h100,h200}/`. On the cluster, `scripts/sbatch/submit.sh h100` (or `h200`) runs
+all three stages below as Slurm jobs. To run them by hand on one GPU:
+
+```bash
+OUT=results/final_sweep/my_gpu; mkdir -p $OUT
+
+# 1. tune the fused backward kernels' block sizes on this GPU, at the base shape (M = B*T = 16384)
+python scripts/tune_fused_kernels.py --M 16384 --n 4 --C 4096 \
+    --kernels post_bwd_gf pre_bwd_reduce pre_bwd_dx --json $OUT/tune_bwd.json > $OUT/tune_bwd.txt
+export MHC_TUNED_CONFIGS=$OUT/tune_bwd.json   # the sweep and tests use the tuned configs
+
+# 2. one sweep per factor around the base config
+for S in batch seq hidden layers; do
+    python bench_layers.py --impls no_mhc manual triton tilelang triton_fused \
+        --base 4 4096 4096 4 1 --sweep $S \
+        --values batch=1,2,4,8,16 seq=1024,2048,4096,16384 hidden=1024,2560,4096,5120,7168 layers=1,4,8 \
+        --kernels --resume --out $OUT/sweep_$S.jsonl
+done
+
+# 3. tables and plots (forward time and peak memory vs each factor)
+cat $OUT/sweep_*.jsonl > $OUT/all.jsonl
+python scripts/report.py $OUT/all.jsonl --base 4 4096 4096 4 1 > $OUT/report.md
+python results/plotting.py $OUT
+
+# correctness at every hidden size of the sweep (optional; see scripts/sbatch/run_tests.sh)
+for C in 1024 2560 4096 5120 7168; do
+    python tests/test_layers.py --n 4 --hidden $C --seq 128 --batch 2 --alpha-tol 1.2e-1 \
+        --impls manual triton tilelang triton_fused
+done
+```
+
+A point that runs out of memory is written as an `"error": "OOM"` row and named in the plot legend.
+In the existing results the only such point is `manual` at L=8.
 
 ## Hugging Face
 

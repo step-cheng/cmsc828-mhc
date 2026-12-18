@@ -1,4 +1,5 @@
 """
+This isn't very necessary for the project
 Forward of one mHC block boundary, kernels only:  x' = post * f + R^T x,  then the next block's
 H = x' phi^T, sum(x'^2), mix scaling, Sinkhorn, aggregate and the sublayer RMSNorm -> u.
 
